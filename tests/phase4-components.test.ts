@@ -3,6 +3,15 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { lithono } from '../src/framework/vite.ts';
+import { resolveUiSdkTagEntry, uiSdkElements } from '../src/framework/ui-sdk.ts';
+import {
+  UiPrimitiveController,
+  defineChoicePrimitive,
+  defineDisclosurePrimitive,
+  defineTabsPrimitive,
+  defineTogglePrimitive,
+} from '../src/framework/ui/index.ts';
+import { compileHtml } from '../src/framework/compiler/html.ts';
 import { buildElementRegistry, registerServerElements } from '../src/framework/server/elements.ts';
 import { tagFromModuleId, isClientOnlyModule } from '../src/framework/element-id.ts';
 
@@ -64,4 +73,84 @@ test('production client graph bundles actual Web Awesome, external SSR element a
   const code = outputs.filter(item => item.type === 'chunk').map(item => item.code).join('\n');
   assert.ok(code.includes('/@lithono/elements/wa-button'));
   assert.ok(!modules.some(id => id.includes('__vite-browser-external')));
+});
+
+test('uiSdkElements and resolveUiSdkTagEntry map @ui-sdk/web part tags to client-only entry points', () => {
+  assert.equal(resolveUiSdkTagEntry('ui-tabs'), 'tabs');
+  assert.equal(resolveUiSdkTagEntry('ui-tabs-tab'), 'tabs');
+  assert.equal(resolveUiSdkTagEntry('ui-tabs-panel'), 'tabs');
+  assert.equal(resolveUiSdkTagEntry('ui-dialog-trigger'), 'dialog');
+  assert.equal(resolveUiSdkTagEntry('ui-overlay-host'), 'overlays');
+  assert.equal(resolveUiSdkTagEntry('not-ui-sdk'), undefined);
+
+  const catalog = uiSdkElements();
+  assert.deepEqual(catalog['ui-tabs'], { import: '@ui-sdk/web/tabs', mode: 'client-only' });
+  assert.deepEqual(catalog['ui-tabs-tab'], { import: '@ui-sdk/web/tabs', mode: 'client-only' });
+  assert.deepEqual(catalog['ui-dialog-content'], { import: '@ui-sdk/web/dialog', mode: 'client-only' });
+  assert.deepEqual(catalog['ui-combobox-input'], { import: '@ui-sdk/web/combobox', mode: 'client-only' });
+
+  const filtered = uiSdkElements({ entries: ['tabs'] });
+  assert.ok(filtered['ui-tabs']);
+  assert.equal(filtered['ui-dialog'], undefined);
+});
+
+test('defineChoicePrimitive, defineDisclosurePrimitive, defineTogglePrimitive, defineTabsPrimitive, and UiPrimitiveController expose SSR-safe state and compiler detects data-url-param/data-action hydration', () => {
+  const choice = defineChoicePrimitive({
+    name: 'rating',
+    slot: 'star',
+    valueType: 'number',
+    defaultValue: 2,
+    itemAttrs: (state, val) => ({
+      'data-filled': Number(val) <= state.value ? '' : undefined,
+    }),
+  });
+  const choiceInst = choice({ id: 'choice-1', defaultValue: 3 });
+  assert.deepEqual(choiceInst.get(), { value: 3, focused: null });
+  (choiceInst.api as { setValue: (v: number) => void }).setValue(5);
+  assert.equal((choiceInst.get() as { value: number }).value, 5);
+  choiceInst.destroy();
+
+  const disclosure = defineDisclosurePrimitive({ name: 'panel', defaultOpen: false });
+  const discInst = disclosure({ id: 'disc-1' });
+  assert.equal((discInst.get() as { open: boolean }).open, false);
+  (discInst.api as { toggle: () => void }).toggle();
+  assert.equal((discInst.get() as { open: boolean }).open, true);
+  discInst.destroy();
+
+  const toggle = defineTogglePrimitive({ name: 'mute', role: 'switch', defaultPressed: false });
+  const toggleInst = toggle({ id: 'toggle-1' });
+  assert.equal((toggleInst.get() as { pressed: boolean }).pressed, false);
+  (toggleInst.api as { toggle: () => void }).toggle();
+  assert.equal((toggleInst.get() as { pressed: boolean }).pressed, true);
+  toggleInst.destroy();
+
+  const tabs = defineTabsPrimitive({ name: 'settings', defaultValue: 'profile' });
+  const tabsInst = tabs({ id: 'tabs-1' });
+  assert.equal((tabsInst.get() as { value: string }).value, 'profile');
+  (tabsInst.api as { select: (v: string) => void }).select('billing');
+  assert.equal((tabsInst.get() as { value: string }).value, 'billing');
+  tabsInst.destroy();
+
+  const fakeHost = {
+    id: 'fake-rating',
+    addController: () => {},
+    requestUpdate: () => {},
+  };
+  const ctrl = new UiPrimitiveController(fakeHost as never, choice, {
+    itemSelector: 'button[data-value]',
+    getOptions: () => ({ defaultValue: 4 }),
+  });
+  assert.equal(ctrl.state.value, 4);
+
+  const compiledUrl = compileHtml('<ui-tabs data-url-param="tab"></ui-tabs>', {
+    file: '/app/src/pages/tabs/page.html',
+    kind: 'page',
+  });
+  assert.equal(compiledUrl.hydrate, true);
+
+  const compiledAction = compileHtml('<ui-rating-stars data-action="rate"></ui-rating-stars>', {
+    file: '/app/src/pages/rate/page.html',
+    kind: 'page',
+  });
+  assert.equal(compiledAction.hydrate, true);
 });

@@ -3,15 +3,28 @@ import { resolve } from 'node:path';
 import { loadConfigFromFile, type ConfigEnv, type UserConfig } from 'vite';
 import type { LithonoAdapter } from './adapters/index.ts';
 import type { InlinePolicy } from './types.ts';
+import type { UiSdkConfigOptions } from './ui-sdk.ts';
 import type { WebMcpGlobalConfig } from './webmcp/types.ts';
 
-export type { LithonoAdapter } from './adapters/index.ts';
-export { node, cloudflare } from './adapters/index.ts';
+export type {
+  CloudflareAdapterOptions,
+  EdgeAdapterOptions,
+  LithonoAdapter,
+  VercelAdapterOptions,
+} from './adapters/index.ts';
+export { node, cloudflare, vercel, edge } from './adapters/index.ts';
+export {
+  UI_SDK_ENTRIES,
+  resolveUiSdkTagEntry,
+  uiSdkElements,
+  type UiSdkConfigOptions,
+  type UiSdkEntry,
+} from './ui-sdk.ts';
 
 export interface LithonoServerConfig {
   /** Dev server entry (defaults to 'src/index.ts') */
   entry?: string;
-  /** Production SSR server runner entry (defaults to 'src/server.ts'). Emitted as `dist/server/src/server.js`. */
+  /** Production SSR server runner entry (defaults to 'src/server.ts' for Node or 'src/index.ts' for edge adapters). */
   serverEntry?: string;
   /** Port for dev/prod server (defaults to 5173) */
   port?: number;
@@ -22,11 +35,13 @@ export interface LithonoConfig {
    * not eagerly loaded on every page. Ordinary component imports also work.
    */
   elements?: Record<string, ExternalElementConfig>;
+  /** Automatically map `@ui-sdk/web` (`<ui-*>`) light-DOM components in `client-only` mode per route. */
+  uiSdk?: boolean | UiSdkConfigOptions;
   /** Tag prefix for custom elements, e.g. 'lhc' */
   prefix?: string;
   /** Server entrypoints and runtime options */
   server?: LithonoServerConfig;
-  /** Node deployment. Other adapters, including Cloudflare, are unsupported and rejected. */
+  /** Deployment target adapter (`node()`, `cloudflare()`, `vercel()`, or `edge()`). */
   adapter?: LithonoAdapter;
   /** `styles` (default): inline whole route sheets once; `none`: hashed links. No critical extraction. */
   inline?: InlinePolicy;

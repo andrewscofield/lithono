@@ -13,9 +13,16 @@ import {
 } from 'vite';
 import { loadLithonoConfig, type LithonoConfig } from './config.ts';
 import { setExternalElements } from './compiler/fragments.ts';
+import { resolveUiSdkTagEntry, uiSdkElements } from './ui-sdk.ts';
 import { isElementSourceFile, writeEditorMetadata } from './editor/manifest.ts';
 import { ELEMENT_GLOBS, ELEMENT_WATCH_DIRS } from './element-id.ts';
 import { compileHtmlModule, isTrioHtml } from './compiler/html.ts';
+import {
+  ICON_VIRTUAL_PREFIX,
+  RESOLVED_ICON_PREFIX,
+  compileIconModule,
+  resolveIconPath,
+} from './compiler/icons.ts';
 import { injectComponentTrioResult } from './compiler/inject.ts';
 import { listPageHtml, listPageTs, validatePagesDir } from './compiler/files.ts';
 import { clientAssetStem } from './compiler/tags.ts';
@@ -157,13 +164,45 @@ function generatedPageGraph(root: string, exportName: 'loadPageModules' | 'pageM
     .replace(/\n  \};\n\}\n$/, '\n};\n');
 }
 
+function resolveConfiguredElements(root: string, config: LithonoConfig) {
+  const useUiSdk = Boolean(
+    config.uiSdk || Object.values(config.elements ?? {}).some((entry) => entry.import.startsWith('@ui-sdk/web/'))
+  );
+  const autoUiSdk = config.uiSdk
+    ? uiSdkElements(typeof config.uiSdk === 'object' ? config.uiSdk : undefined, root)
+    : {};
+  return {
+    elements: {
+      ...autoUiSdk,
+      ...(config.elements ?? {}),
+    },
+    useUiSdk,
+  };
+}
+
+function getExternalElementEntry(tag: string, config: LithonoConfig, root: string) {
+  const explicit = config.elements?.[tag];
+  if (explicit) return explicit;
+  const { useUiSdk } = resolveConfiguredElements(root, config);
+  if (useUiSdk && tag.startsWith('ui-')) {
+    const allowedEntries =
+      typeof config.uiSdk === 'object' && config.uiSdk.entries ? config.uiSdk.entries : undefined;
+    const entry = resolveUiSdkTagEntry(tag, allowedEntries);
+    if (entry) {
+      return { import: `@ui-sdk/web/${entry}`, mode: 'client-only' as const };
+    }
+  }
+  return undefined;
+}
+
 function elementEntries(root: string, config: LithonoConfig): string[] {
   const files = [...listElementFiles(root), ...listPageHtml(root)];
   const entries = files.map((file) => {
     const spec = toImportPath(root, file);
     return `  ${JSON.stringify(`/${file}`)}: () => import(${JSON.stringify(spec)})`;
   });
-  for (const [tag, entry] of Object.entries(config.elements ?? {})) {
+  const { elements } = resolveConfiguredElements(root, config);
+  for (const [tag, entry] of Object.entries(elements)) {
     if (!/^[a-z][a-z0-9._-]*-[a-z0-9._-]+$/.test(tag) || !entry.import ||
         !['ssr', 'client-only'].includes(entry.mode)) {
       throw new Error(`Lithono: invalid external element mapping for ${JSON.stringify(tag)}`);
@@ -223,7 +262,7 @@ function isWatchedAppSource(file: string, root: string): boolean {
   const rootPosix = root.replaceAll('\\', '/');
   const rel = posix.startsWith(rootPosix) ? posix.slice(rootPosix.length) : posix;
   return (
-    /\/src\/(pages|components)\//.test(rel) ||
+    /\/src\/(pages|components|assets\/icons)\//.test(rel) ||
     /\/src\/framework\/(forms\/elements|animate\/elements)\//.test(rel)
   );
 }
@@ -317,6 +356,7 @@ export function lithono(options?: LithonoConfig): Plugin {
             { find: 'lithono/auth/client', replacement: frameworkFile('./auth/client.ts') },
             { find: 'lithono/auth', replacement: frameworkFile('./auth/server.ts') },
             { find: 'lithono/animate', replacement: frameworkFile('./animate/index.ts') },
+            { find: 'lithono/ui', replacement: frameworkFile('./ui/index.ts') },
             { find: /^lithono$/, replacement: frameworkFile('./index.ts') },
           ],
         },
@@ -324,8 +364,10 @@ export function lithono(options?: LithonoConfig): Plugin {
     },
     async configResolved(config) {
       root = config.root;
-      elementConfig = options ?? await loadLithonoConfig(root, { command: config.command, mode: config.mode });
-      setExternalElements(root, elementConfig.elements ?? {});
+      const loaded = options ?? await loadLithonoConfig(root, { command: config.command, mode: config.mode });
+      const { elements } = resolveConfiguredElements(root, loaded);
+      elementConfig = { ...loaded, elements };
+      setExternalElements(root, elements);
       try {
         writeEditorMetadata(root);
       } catch (error) {
@@ -379,7 +421,10 @@ export function lithono(options?: LithonoConfig): Plugin {
       }
       if (id === PAGES_ID) return RESOLVED_PAGES;
       if (id === ELEMENTS_ID) return RESOLVED_ELEMENTS;
-      if (id.startsWith(EXTERNAL_ELEMENT_PREFIX) && elementConfig.elements?.[id.slice(EXTERNAL_ELEMENT_PREFIX.length)]) {
+      if (id.startsWith(ICON_VIRTUAL_PREFIX)) {
+        return `${RESOLVED_ICON_PREFIX}${id.slice(ICON_VIRTUAL_PREFIX.length)}`;
+      }
+      if (id.startsWith(EXTERNAL_ELEMENT_PREFIX) && getExternalElementEntry(id.slice(EXTERNAL_ELEMENT_PREFIX.length), elementConfig, root)) {
         return `\0${id}`;
       }
       if (id === BOOTSTRAP_ID || id === '/@lithono/bootstrap' || id === '/@lithono/bootstrap.js') {
@@ -448,9 +493,15 @@ export function lithono(options?: LithonoConfig): Plugin {
       }
       if (environment === 'client') assertClientBoundary(id);
       if (/[?&](raw|url)(?:&|$)/.test(id)) return null;
+      if (id.startsWith(RESOLVED_ICON_PREFIX)) {
+        const iconName = id.slice(RESOLVED_ICON_PREFIX.length);
+        const iconPath = resolveIconPath(root, iconName);
+        this.addWatchFile(iconPath);
+        return compileIconModule(readFileSync(iconPath, 'utf8'), iconName);
+      }
       if (id.startsWith(`\0${EXTERNAL_ELEMENT_PREFIX}`)) {
         const tag = id.slice(EXTERNAL_ELEMENT_PREFIX.length + 1);
-        const entry = elementConfig.elements?.[tag];
+        const entry = getExternalElementEntry(tag, elementConfig, root);
         if (!entry) return null;
         const spec = entry.import.startsWith('.') || entry.import.startsWith('src/')
           ? `/${entry.import.replace(/^\.\//, '')}` : entry.import;
@@ -536,6 +587,22 @@ export function lithono(options?: LithonoConfig): Plugin {
         }
       }
 
+      const posixFile = file.replaceAll('\\', '/');
+      const iconsRoot = `${resolve(root, 'src/assets/icons').replaceAll('\\', '/')}/`;
+      if (posixFile.startsWith(iconsRoot) && posixFile.endsWith('.svg')) {
+        const iconName = posixFile.slice(iconsRoot.length, -'.svg'.length);
+        const iconId = `${RESOLVED_ICON_PREFIX}${iconName}`;
+        take(graph.getModuleById(iconId));
+        if (isRunnableDevEnvironment(this.environment)) {
+          const runner = this.environment.runner as unknown as {
+            invalidateModule: (node: { id: string }) => void;
+            evaluatedModules: { getModuleById: (id: string) => { id: string } | undefined };
+          };
+          const node = runner.evaluatedModules.getModuleById(iconId);
+          if (node) runner.invalidateModule(node);
+        }
+      }
+
       if (isRunnableDevEnvironment(this.environment)) {
         invalidateRunnerForFile(
           this.environment.runner as unknown as Parameters<typeof invalidateRunnerForFile>[0],
@@ -573,9 +640,16 @@ export function lithonoViteConfig(
         : (lithonoConfig.vite ?? {});
 
     const clientBootstrap = frameworkFile('./client/bootstrap.ts');
-    const serverEntry = lithonoConfig.server?.serverEntry ?? 'src/server.ts';
     const devEntry = lithonoConfig.server?.entry ?? 'src/index.ts';
-    const preserveServerModules = lithonoConfig.adapter?.name !== 'cloudflare';
+    const isBundledEdge = Boolean(
+      lithonoConfig.adapter?.bundleServer ||
+      ['cloudflare', 'vercel', 'edge'].includes(lithonoConfig.adapter?.name ?? '')
+    );
+    const preserveServerModules = !isBundledEdge;
+    const serverEntry =
+      lithonoConfig.server?.serverEntry ??
+      lithonoConfig.adapter?.defaultEntry ??
+      (isBundledEdge ? devEntry : 'src/server.ts');
 
     const baseConfig: UserConfig = {
       root,
@@ -601,7 +675,7 @@ export function lithonoViteConfig(
           injectClientScript: false,
           handleHotUpdate({ server, file }) {
             const posix = file.replaceAll('\\', '/');
-            if (/\/src\/(pages|components|framework\/forms\/elements|framework\/animate\/elements)\//.test(posix)) {
+            if (/\/src\/(pages|components|assets\/icons|framework\/forms\/elements|framework\/animate\/elements)\//.test(posix)) {
               server.hot.send({ type: 'full-reload' });
             }
           },
@@ -662,10 +736,15 @@ export function lithonoViteConfig(
                       // Rolldown validates preserved [name] before entryFileNames.
                       // Synthetic absolute IDs are not paths relative to the project.
                       if (mapped) return `_virtual/lithono-elements/${mapped[1]}`;
+                      const iconMapped = name.replaceAll('\0', '').match(/(?:^|\/)lithono-icon:([a-zA-Z0-9/_-]+)$/);
+                      if (iconMapped) return `_virtual/lithono-icons/${iconMapped[1]}`;
                       return name.replaceAll('\0', '').replace(/[?#]/g, '_');
                     },
                     entryFileNames: (chunk) => {
                       const id = chunk.facadeModuleId?.replaceAll('\\', '/') ?? '';
+                      if (id.startsWith(RESOLVED_ICON_PREFIX)) {
+                        return `_virtual/lithono-icons/${id.slice(RESOLVED_ICON_PREFIX.length)}.js`;
+                      }
                       if (id.startsWith(`\0${EXTERNAL_ELEMENT_PREFIX}`)) {
                         return `_virtual/lithono-elements/${id.slice(EXTERNAL_ELEMENT_PREFIX.length + 1)}.js`;
                       }
@@ -682,11 +761,15 @@ export function lithonoViteConfig(
                     },
                     chunkFileNames: '[name].js',
                   }
-                : { ...readableRolldownOutput },
+                : {
+                    ...readableRolldownOutput,
+                    entryFileNames: 'index.js',
+                    chunkFileNames: 'chunks/[name]-[hash].js',
+                  },
             },
           },
           resolve: {
-            noExternal: ['lithono'],
+            noExternal: isBundledEdge ? true : ['lithono'],
             ...lithonoConfig.adapter?.ssrResolve,
             ...(preserveServerModules ? { external: true as const } : {}),
           },

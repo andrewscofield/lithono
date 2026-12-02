@@ -29,9 +29,12 @@ import {
   fragmentFilesForTag,
   isHtmlCssFragment,
   omitUnboundFragmentMapped,
+  projectRootFromFile,
   resolveElementImport,
   rewriteFragmentMapped,
 } from './fragments.ts';
+import { ICON_VIRTUAL_PREFIX, resolveIconPath } from './icons.ts';
+import { extractExpressions } from './scope.ts';
 
 type ChildNode = DefaultTreeAdapterMap['childNode'];
 type Element = DefaultTreeAdapterMap['element'];
@@ -113,11 +116,27 @@ interface TransformContext {
   watchFiles: Set<string>;
   expanding: Set<string>;
   childTags: Set<string>;
+  icons: Map<string, string>;
   needsRepeat: boolean;
   hasEvents: boolean;
 }
 
-const VIRTUAL_TAGS = new Set(['lithono-if', 'lithono-each', 'slot']);
+const VIRTUAL_TAGS = new Set(['lithono-if', 'lithono-each', 'lithono-icon', 'slot']);
+
+const ICON_PROP_MAP: Record<string, string> = {
+  size: 'size',
+  color: 'color',
+  class: 'class',
+  width: 'width',
+  height: 'height',
+  style: 'style',
+  id: 'id',
+  title: 'title',
+  role: 'role',
+  'aria-label': 'ariaLabel',
+  'aria-labelledby': 'ariaLabelledby',
+  'aria-hidden': 'ariaHidden',
+};
 
 const BOOLEAN_ATTRS = new Set([
   'checked',
@@ -157,6 +176,7 @@ function transformBody(
   fragmentStyles: Set<string>;
   watchFiles: Set<string>;
   childTags: Set<string>;
+  icons: Map<string, string>;
   needsRepeat: boolean;
   hasEvents: boolean;
   ms: MagicString;
@@ -171,6 +191,7 @@ function transformBody(
     watchFiles: new Set(),
     expanding: new Set(),
     childTags: new Set(),
+    icons: new Map(),
     needsRepeat: false,
     hasEvents: false,
   };
@@ -215,7 +236,7 @@ function transformBody(
       if (!isElement(node)) continue;
 
       const loc = node.sourceCodeLocation;
-      if (node.attrs.some((attr) => attr.name.startsWith('@'))) ctx.hasEvents = true;
+      if (node.attrs.some((attr) => attr.name.startsWith('@') || attr.name === 'data-url-param' || attr.name === 'data-action')) ctx.hasEvents = true;
       // HTML must never tokenize JavaScript quotes, angle brackets or whitespace.
       // Recover expression-bearing attribute values from their original spans.
       for (const attr of node.attrs) {
@@ -285,6 +306,63 @@ function transformBody(
           end: loc.endOffset,
           text: nested.html,
           mapped: nested.mapped,
+        });
+        continue;
+      }
+
+      if (node.nodeName === 'lithono-icon') {
+        if (!loc?.startTag || !loc.endTag) {
+          fail(
+            '<lithono-icon> requires an explicit closing tag: <lithono-icon name="..."></lithono-icon>'
+          );
+        }
+        const nameAttr = getAttr(node, 'name');
+        if (nameAttr == null || !nameAttr.trim()) {
+          fail('<lithono-icon> requires a static name="..." attribute');
+        }
+        const iconName = nameAttr.trim();
+        let iconPath: string;
+        try {
+          iconPath = resolveIconPath(projectRootFromFile(fromFile || ctx.fromFile), iconName);
+        } catch (error) {
+          fail(error instanceof Error ? error.message.replace(/^Lithono:\s*/, '') : String(error));
+        }
+        ctx.watchFiles.add(iconPath);
+        let ident = ctx.icons.get(iconName);
+        if (!ident) {
+          ident = `__lithonoIcon_${ctx.icons.size}`;
+          ctx.icons.set(iconName, ident);
+        }
+        const propEntries: string[] = [];
+        for (const attr of node.attrs) {
+          if (attr.name === 'name') continue;
+          const propKey = ICON_PROP_MAP[attr.name];
+          if (!propKey) continue;
+          const val = attr.value;
+          const valSpans = interpolations(val, fromFile || ctx.fromFile);
+          if (
+            valSpans.length === 1 &&
+            val.trim().startsWith('${') &&
+            val.trim().endsWith('}') &&
+            valSpans[0]!.start === val.indexOf('${') &&
+            valSpans[0]!.end === val.lastIndexOf('}') + 1
+          ) {
+            const expr = unwrapExpr(val);
+            ctx.extraExprs.push(expr);
+            propEntries.push(`${propKey}: ${expr}`);
+          } else if (valSpans.length > 0) {
+            for (const expr of extractExpressions(val)) ctx.extraExprs.push(expr);
+            const escaped = val.replaceAll('`', '\\`');
+            propEntries.push(`${propKey}: \`${escaped}\``);
+          } else {
+            propEntries.push(`${propKey}: ${JSON.stringify(val)}`);
+          }
+        }
+        const call = propEntries.length ? `${ident}({ ${propEntries.join(', ')} })` : `${ident}()`;
+        ops.push({
+          start: loc.startOffset,
+          end: loc.endOffset,
+          text: `\${${call}}`,
         });
         continue;
       }
@@ -513,6 +591,7 @@ function transformBody(
     fragmentStyles: ctx.fragmentStyles,
     watchFiles: ctx.watchFiles,
     childTags: ctx.childTags,
+    icons: ctx.icons,
     needsRepeat: ctx.needsRepeat,
     hasEvents: ctx.hasEvents,
     ms,
@@ -596,12 +675,16 @@ function compileHtmlInternal(source: string, options: CompileOptions): CompiledH
     fragmentStyles,
     watchFiles,
     childTags,
+    icons,
     needsRepeat,
     hasEvents,
     ms,
     mapped,
   } = transformBody(source, kind, undefined, file);
-  const loaderKeys = kind === 'component' ? [] : collectLoaderKeys(body);
+  const iconIdents = new Set(icons.values());
+  const loaderKeys = (kind === 'component' ? [] : collectLoaderKeys(body)).filter(
+    (key) => !iconIdents.has(key)
+  );
   const eventBindings = hasEvents;
   const compilerHydrate = eventBindings || Boolean(options.hasActions);
   const hydrate = options.hydrateOverride ?? compilerHydrate;
@@ -637,15 +720,20 @@ ${loaderKeys.map((key) => `    const ${key} = data[${JSON.stringify(key)}];`).jo
   const stylesLiteral = JSON.stringify(styles);
 
   const childTagList = [...childTags].filter((tag) => tag !== tagName);
-  const childImports = childTagList
+  const childImportSpecs = childTagList
     .map((tag) => resolveElementImport(tag, file))
-    .filter((spec): spec is string => Boolean(spec))
+    .filter((spec): spec is string => Boolean(spec));
+  const childImports = childImportSpecs
     .map((spec) => `import ${JSON.stringify(spec)};`)
     .join('\n');
+  const iconImports = [...icons.entries()]
+    .map(([name, ident]) => `import ${ident} from ${JSON.stringify(`${ICON_VIRTUAL_PREFIX}${name}`)};`)
+    .join('\n');
+  const extraImports = [childImports, iconImports].filter(Boolean).join('\n');
   const childTagsLiteral = JSON.stringify(childTagList);
 
   const preamble = `import { ${clientImports.join(', ')} } from 'lithono/client';
-${childImports ? `${childImports}\n` : ''}
+${extraImports ? `${extraImports}\n` : ''}
 export const tagName = ${JSON.stringify(tagName)};
 export const hydrate = ${hydrate ? 'true' : 'false'};
 export const lithonoStyles = ${stylesLiteral};
@@ -693,9 +781,10 @@ redefineCustomElement(tagName, ${className});
           ],
     registration: { kind: 'redefineCustomElement', tagName, className },
     dependencies: {
-      imports: childTagList
-        .map((tag) => resolveElementImport(tag, file))
-        .filter((spec): spec is string => Boolean(spec)),
+      imports: [
+        ...childImportSpecs,
+        ...[...icons.keys()].map((name) => `${ICON_VIRTUAL_PREFIX}${name}`),
+      ],
       styles,
       files: [
         ...watchFiles,
@@ -718,6 +807,7 @@ export function compileComponentRender(
   const {
     html: body,
     childTags,
+    icons,
     needsRepeat,
     mapped,
   } = transformBody(source, 'component', undefined, file);
@@ -738,6 +828,9 @@ export function compileComponentRender(
   for (const tag of childTagList) {
     const spec = resolveElementImport(tag, file);
     if (spec) imports.push(`import ${JSON.stringify(spec)};`);
+  }
+  for (const [name, ident] of icons.entries()) {
+    imports.push(`import ${ident} from ${JSON.stringify(`${ICON_VIRTUAL_PREFIX}${name}`)};`);
   }
   parseJavaScript(
     `${imports.join('\n')}\nconst __render = function () { return html\`${body}\`; };`,

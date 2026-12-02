@@ -9,6 +9,7 @@ import { listPageHtml } from '../src/framework/compiler/files.ts';
 import { globSync } from 'node:fs';
 import { parseJavaScript, parseModule } from '../src/framework/compiler/parser.ts';
 import { injectComponentTrioResult } from '../src/framework/compiler/inject.ts';
+import { checkProjectConventions } from '../src/framework/cli/check-conventions.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,6 +18,7 @@ const args = process.argv.slice(2);
 const command = args[0];
 
 if (command === 'check') {
+  const strict = args.includes('--strict');
   const root = process.cwd();
   const htmlFiles = [
     ...listPageHtml(root),
@@ -59,18 +61,27 @@ if (command === 'check') {
       console.error(`err ${rel}\n${error instanceof Error ? error.message : error}`);
     }
   }
+  const warnings = checkProjectConventions(root);
+  for (const warning of warnings) {
+    console.warn(`warn ${warning.file} [${warning.rule}]: ${warning.message}`);
+  }
   if (failed) {
     console.error(`lithono check failed: ${failed} file(s)`);
     process.exit(1);
   }
+  if (strict && warnings.length > 0) {
+    console.error(`lithono check --strict failed: ${warnings.length} warning(s)`);
+    process.exit(1);
+  }
+  const warningSuffix = warnings.length ? `, ${warnings.length} warning(s)` : '';
   console.log(
-    `lithono check passed (${htmlFiles.length} templates, ${tsFiles.length} TypeScript modules)`
+    `lithono check passed (${htmlFiles.length} templates, ${tsFiles.length} TypeScript modules${warningSuffix})`
   );
   process.exit(0);
 }
 
 if (command !== 'generate' || !args[1]) {
-  console.error('Usage: pnpm cli generate <component-name>\n       pnpm cli check');
+  console.error('Usage: pnpm cli generate <component-name>\n       pnpm cli check [--strict]');
   process.exit(1);
 }
 

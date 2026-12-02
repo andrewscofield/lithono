@@ -1,4 +1,4 @@
-import { LitElement, ReactiveElement, render } from 'lit';
+import { LitElement, ReactiveElement, noChange, render } from 'lit';
 import { hydrateOwned } from './lit-ownership-compat.ts';
 import type { PropertyValues, ReactiveControllerHost } from 'lit';
 import type { ActionDefinition, InferActionClient, RootKind } from '../types.ts';
@@ -135,6 +135,20 @@ export function Lithono<TBase extends Constructor<HTMLElement>>(
       const host = this as unknown as LitElement & { render(): unknown };
       const value = host.render();
       reactiveUpdate.update?.call(this, changedProperties);
+      const isNoOpRender =
+        value === noChange ||
+        (Boolean(value) &&
+          typeof value === 'object' &&
+          Array.isArray((value as { strings?: readonly string[] }).strings) &&
+          (value as { strings: readonly string[] }).strings.length === 1 &&
+          (value as { strings: readonly string[] }).strings[0]?.trim() === '' &&
+          typeof HTMLElement !== 'undefined' &&
+          host.renderRoot instanceof HTMLElement &&
+          host.renderRoot.childElementCount > 0 &&
+          !hasLitPartMarkers(host.renderRoot));
+      if (isNoOpRender) {
+        return;
+      }
       // Detect SSR at the actual render boundary, including ordinary Lit
       // components that override createRenderRoot() to return their light root.
       if (!host.hasUpdated && typeof document !== 'undefined'

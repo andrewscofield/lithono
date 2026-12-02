@@ -51,12 +51,17 @@ After publication, the intended command is `pnpm create lithono my-app`; it is n
 
 - Route files export `loader`, `actions`, and `meta` using ordinary modules.
 - Adjacent HTML/CSS provide the trio authoring convenience; ordinary Lit and vanilla JavaScript components are also supported.
+- Icons in `src/assets/icons/<name>.svg` can be rendered via `<lithono-icon name="...">`, compiling to deduplicated `virtual:lithono-icon/<name>` modules.
 - Forms use native action URLs. Enhancement preserves submitter overrides, validation, repeated fields, files, and accessible errors.
 - URL query contracts are shared by loaders and subscribing components. Native GET forms and links remain the baseline.
 - Light-DOM owners hydrate existing markup and perform incremental updates; layouts retain stable page outlets.
 - External components have explicit registration imports and SSR/client-only modes.
 - Forms, server actions, URL query contracts, and Lit components can expose structured browser tools through `lithono/webmcp` and the W3C WebMCP (`navigator.modelContext`) API.
 - Compiler output, source maps, and hydration decisions are inspectable under `dist/inspect`.
+
+## Working with AI Agents
+
+Lithono ships an [agent guide](packages/lithono/AGENTS.md) (also included in the `create-lithono` starter as `AGENTS.md`). It codifies Lithono's file-based routing, small trio components, light-DOM conventions, native form actions, `<lithono-icon>` usage, and formatting rules. Run `pnpm check` (`lithono check --strict` in CI) to catch convention drift early.
 
 ## Verify
 

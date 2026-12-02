@@ -4,6 +4,7 @@ import { property } from 'lit/decorators.js';
 import { Lithono } from './lithono.ts';
 import { FormSubmitController } from './form-host.ts';
 import { getLithonoData } from './data.ts';
+import { attachUiDeclarativeBridge } from './ui-bridge.ts';
 
 export class LithonoLayout extends Lithono(LitElement) {
   static root = 'light' as const;
@@ -29,6 +30,7 @@ export class LithonoLayout extends Lithono(LitElement) {
   layoutId = '';
 
   #formController = new FormSubmitController(this);
+  #uiBridgeCleanup?: () => void;
 
   constructor() {
     super();
@@ -38,11 +40,14 @@ export class LithonoLayout extends Lithono(LitElement) {
   override connectedCallback() {
     if (typeof document !== 'undefined' && typeof document.getElementById === 'function') this.applyBootData();
     super.connectedCallback();
+    this.#uiBridgeCleanup ??= attachUiDeclarativeBridge(this);
     this.setAttribute('data-lithono-layout', '');
     this.addEventListener('lithono:revalidate', this.#onRevalidate as EventListener);
   }
 
   override disconnectedCallback() {
+    this.#uiBridgeCleanup?.();
+    this.#uiBridgeCleanup = undefined;
     this.removeEventListener('lithono:revalidate', this.#onRevalidate as EventListener);
     super.disconnectedCallback();
   }

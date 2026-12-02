@@ -1,8 +1,50 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import type { LithonoData } from '../types.ts';
 import { registerSsrDataReader } from '../client/data.ts';
 
-const store = new AsyncLocalStorage<Partial<LithonoData>>();
+interface AsyncStore<T> {
+  getStore(): T | undefined;
+  run<R>(store: T, callback: () => R): R;
+}
+
+function createSsrStore(): AsyncStore<Partial<LithonoData>> {
+  const getBuiltin = (
+    globalThis as {
+      process?: {
+        getBuiltinModule?: (id: string) => {
+          AsyncLocalStorage?: new <T>() => AsyncStore<T>;
+        } | undefined;
+      };
+    }
+  ).process?.getBuiltinModule;
+  const Als = getBuiltin?.('node:async_hooks')?.AsyncLocalStorage;
+  if (Als) {
+    return new Als<Partial<LithonoData>>();
+  }
+  const stack: Array<Partial<LithonoData>> = [];
+  return {
+    getStore: () => stack.at(-1),
+    run<R>(data: Partial<LithonoData>, fn: () => R): R {
+      stack.push(data);
+      const cleanup = () => {
+        const idx = stack.lastIndexOf(data);
+        if (idx !== -1) stack.splice(idx, 1);
+      };
+      try {
+        const result = fn();
+        if (result && typeof (result as unknown as Promise<unknown>).then === 'function') {
+          return (result as unknown as Promise<unknown>).finally(cleanup) as unknown as R;
+        }
+        cleanup();
+        return result;
+      } catch (error) {
+        cleanup();
+        throw error;
+      }
+    },
+  };
+}
+
+const store = createSsrStore();
 
 registerSsrDataReader(() => store.getStore());
 

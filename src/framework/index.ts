@@ -78,3 +78,11 @@ export {
   validateSchema,
 } from './standard-schema.ts';
 export type { StandardSchemaV1 } from './standard-schema.ts';
+
+export {
+  UI_SDK_ENTRIES,
+  resolveUiSdkTagEntry,
+  uiSdkElements,
+  type UiSdkConfigOptions,
+  type UiSdkEntry,
+} from './ui-sdk.ts';

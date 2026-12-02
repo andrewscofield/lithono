@@ -24,7 +24,7 @@ function headMarkup(
   const linked = new Set(assets.linkedStylesheets ?? []);
   const inlineHrefs = assets.stylesheets.filter((href) => !linked.has(href));
   if (inline !== 'none') {
-    const routeCss = import.meta.env.PROD
+    const routeCss = (import.meta.env?.PROD || Object.keys(productionDocument.styles).length > 0)
       ? inlineHrefs.map((href) => {
           const style = productionDocument.styles[href];
           if (!style) throw new Error(`Lithono: missing built CSS: ${href}`);

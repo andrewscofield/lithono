@@ -38,6 +38,7 @@ export type { UrlEnvironment, UrlSnapshot, UrlRefresh, UrlState, UrlStateOptions
 export type { LithonoFormAgentResponse, LithonoFormErrorDetail, LithonoFormState, LithonoFormSuccessDetail } from './form-host.ts';
 export { revalidateUrlState } from './data.ts';
 export { UrlController } from './controllers.ts';
+export { attachUiDeclarativeBridge } from './ui-bridge.ts';
 export { navigate } from './router.ts';
 export {
   WebMcpController,

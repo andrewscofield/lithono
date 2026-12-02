@@ -1,8 +1,20 @@
 {
   "name": "create-lithono",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0",
   "description": "Scaffold a new Lithono application",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/andrewscofield/lithono.git",
+    "directory": "packages/create-lithono"
+  },
+  "homepage": "https://github.com/andrewscofield/lithono#readme",
+  "bugs": {
+    "url": "https://github.com/andrewscofield/lithono/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "keywords": ["lithono", "lit", "web-components", "starter"],
   "type": "module",
   "bin": {

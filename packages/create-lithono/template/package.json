@@ -6,10 +6,27 @@
     "dev": "vite",
     "check": "lithono check",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "build": "vite build",
     "serve": "NODE_ENV=production node dist/server/src/server.js"
   },
   "engines": { "node": ">=22.13.0" },
-  "dependencies": { "lithono": "0.1.0-alpha.1", "lit": "3.3.3", "hono": "^4.13.0", "@hono/node-server": "^2.1.0" },
-  "devDependencies": { "vite": "^8.2.0", "typescript": "~5.9.3", "@types/node": "^22.18.0" }
+  "dependencies": {
+    "lithono": "^0.1.0",
+    "lit": "3.3.3",
+    "hono": "^4.13.0",
+    "@hono/node-server": "^2.1.0"
+  },
+  "devDependencies": {
+    "vite": "^8.2.0",
+    "typescript": "~5.9.3",
+    "@types/node": "^22.18.0",
+    "eslint": "^9.10.0",
+    "eslint-plugin-lit": "^1.15.0",
+    "eslint-plugin-wc": "^3.1.0",
+    "prettier": "^3.2.0",
+    "typescript-eslint": "^8.5.0"
+  }
 }

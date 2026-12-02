@@ -73,6 +73,22 @@ export default class CatalogPager extends LithonoElement {
 
 Handle a current patch/refresh failure at the interaction boundary. `options.onError` handles event-triggered failures; it does not replace handling direct async operations.
 
+## UiPrimitiveController (`lithono/ui`)
+
+`new UiPrimitiveController(host, primitive, options = {})` (imported from `lithono/ui`, with `@ui-sdk/core` installed as an optional peer dependency) connects any `@ui-sdk/core` primitive (`definePrimitive(...)`, `defineChoicePrimitive(...)`, `defineDisclosurePrimitive(...)`, `defineTogglePrimitive(...)`, `defineTabsPrimitive(...)`, or built-in `@ui-sdk/core/*` primitives) to a Lit/Lithono light-DOM host and its child DOM nodes.
+
+| Option / Member | Behavior |
+| --- | --- |
+| `itemSelector` | CSS selector for repeated child items (e.g. `'button[data-value]'`) |
+| `itemSlot` | Explicit slot name for matched items (auto-inferred when omitted) |
+| `slots` | Map of slot names to CSS selectors or `{ selector, props }` configs |
+| `mountRoot` | Mounts the primitive's `'root'` slot onto `host` when true (default: `true`) |
+| `getOptions` | Returns current options for `create` and `setOptions` on updates |
+| `state` / `api` | Exposes the active `@ui-sdk/core` state snapshot and API |
+| `mountSlot(slot, el, props)` / `sync()` | Manually bind or re-sync slots on light-DOM nodes |
+
+When a host renders `html\`\`` or `noChange` over existing server-rendered light-DOM children, `LithonoElement` preserves those children intact instead of clearing them.
+
 ## Cleanup and related APIs
 
 Context subscriptions follow their consumer's lifecycle. URL state has explicit stop/dispose behavior because it owns history listeners and pending refreshes. Do not create controllers in `render()`, where every update would add another instance.

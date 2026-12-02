@@ -10,6 +10,7 @@ import { actionsContext, pageDataContext, paramsContext, sessionContext } from '
 import { bindStateActions, getLithonoData, revalidatePage } from './data.ts';
 import { defineWebMcpTool, getWebMcpAdapter, getWebMcpConfig } from '../webmcp/adapter.ts';
 import type { WebMcpJsonSchema } from '../webmcp/types.ts';
+import { attachUiDeclarativeBridge } from './ui-bridge.ts';
 
 export class LithonoPage extends Lithono(LitElement) {
   static root = 'light' as const;
@@ -43,6 +44,7 @@ export class LithonoPage extends Lithono(LitElement) {
   #formController = new FormSubmitController(this);
   #pageMcpCleanups: Array<() => void> = [];
   #pageMcpConnected = false;
+  #uiBridgeCleanup?: () => void;
 
   constructor() {
     super();
@@ -54,6 +56,7 @@ export class LithonoPage extends Lithono(LitElement) {
     super.connectedCallback();
     this.#pageMcpConnected = true;
     this.#syncPageWebMcpTools();
+    this.#uiBridgeCleanup ??= attachUiDeclarativeBridge(this);
     this.setAttribute('data-lithono-page', '');
     this.addEventListener('lithono:revalidate', this.#onRevalidate as EventListener);
   }
@@ -61,6 +64,8 @@ export class LithonoPage extends Lithono(LitElement) {
   override disconnectedCallback() {
     this.#pageMcpConnected = false;
     this.#unregisterPageWebMcpTools();
+    this.#uiBridgeCleanup?.();
+    this.#uiBridgeCleanup = undefined;
     this.removeEventListener('lithono:revalidate', this.#onRevalidate as EventListener);
     super.disconnectedCallback();
   }

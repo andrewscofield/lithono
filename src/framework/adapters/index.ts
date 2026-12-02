@@ -1,23 +1,133 @@
-import type { Plugin, UserConfig, SSROptions } from 'vite';
+import type { EnvironmentOptions, Plugin, UserConfig } from 'vite';
 
 export interface LithonoAdapter {
   name: string;
+  bundleServer?: boolean;
+  defaultEntry?: string;
   vitePlugins?: Plugin[];
-  ssrResolve?: SSROptions['resolve'];
+  ssrResolve?: EnvironmentOptions['resolve'];
   apply?(config: UserConfig): UserConfig;
 }
 
+export interface CloudflareAdapterOptions {
+  /** Emit a dist/wrangler.json configuration file on build (default: true) */
+  wranglerConfig?: boolean;
+  /** Worker name for generated wrangler.json (default: 'lithono-app') */
+  name?: string;
+  /** Compatibility date for generated wrangler.json (default: '2026-01-01') */
+  compatibilityDate?: string;
+}
+
+export interface VercelAdapterOptions {
+  /** Target Vercel runtime (default: 'edge') */
+  runtime?: 'edge' | 'nodejs';
+}
+
+export interface EdgeAdapterOptions {
+  /** Output entry filename inside dist/server (default: 'index.js') */
+  outFile?: string;
+}
+
+const SUPPORTED_ADAPTERS = new Set(['node', 'cloudflare', 'vercel', 'edge']);
+
+const EDGE_SSR_RESOLVE: EnvironmentOptions['resolve'] = {
+  noExternal: true,
+  conditions: ['node', 'import', 'module', 'default'],
+  externalConditions: ['node'],
+};
+
 export function applyAdapter(config: UserConfig, adapter: LithonoAdapter): UserConfig {
-  if (adapter.name !== 'node') throw new Error(`Lithono: adapter ${adapter.name} is experimental and unsupported; use node()`);
+  if (!SUPPORTED_ADAPTERS.has(adapter.name)) {
+    throw new Error(
+      `Lithono: adapter ${adapter.name} is experimental and unsupported; use node(), cloudflare(), vercel(), or edge()`
+    );
+  }
   if (!adapter.apply) return config;
   return adapter.apply(config);
 }
 
 export function node(): LithonoAdapter {
-  return { name: 'node' };
+  return { name: 'node', bundleServer: false };
 }
 
-/** Experimental placeholder. Configuration rejects this adapter explicitly. */
-export function cloudflare(): LithonoAdapter {
-  return { name: 'cloudflare' };
+export function cloudflare(options: CloudflareAdapterOptions = {}): LithonoAdapter {
+  const emitWrangler = options.wranglerConfig ?? true;
+  const workerName = options.name ?? 'lithono-app';
+  const compatibilityDate = options.compatibilityDate ?? '2026-01-01';
+  return {
+    name: 'cloudflare',
+    bundleServer: true,
+    defaultEntry: 'src/index.ts',
+    ssrResolve: EDGE_SSR_RESOLVE,
+    vitePlugins: emitWrangler
+      ? [
+          {
+            name: 'lithono-cloudflare-adapter',
+            writeBundle(output) {
+              if (this.environment?.name !== 'ssr' || !output.dir) return;
+              const getBuiltin = (
+                globalThis as {
+                  process?: {
+                    getBuiltinModule?: (id: string) => Record<string, (...args: unknown[]) => unknown> | undefined;
+                  };
+                }
+              ).process?.getBuiltinModule;
+              const fs = getBuiltin?.('node:fs');
+              const path = getBuiltin?.('node:path');
+              if (!fs?.writeFileSync || !path?.resolve) return;
+              const wranglerPath = path.resolve(output.dir, '..', 'wrangler.json') as string;
+              const wrangler = {
+                name: workerName,
+                main: './server/index.js',
+                compatibility_date: compatibilityDate,
+                assets: {
+                  directory: './client',
+                  binding: 'ASSETS',
+                },
+              };
+              fs.writeFileSync(wranglerPath, `${JSON.stringify(wrangler, null, 2)}\n`);
+            },
+          },
+        ]
+      : undefined,
+  };
+}
+
+export function vercel(options: VercelAdapterOptions = {}): LithonoAdapter {
+  const runtime = options.runtime ?? 'edge';
+  return {
+    name: 'vercel',
+    bundleServer: true,
+    defaultEntry: 'src/index.ts',
+    ssrResolve: EDGE_SSR_RESOLVE,
+    vitePlugins: [
+      {
+        name: 'lithono-vercel-adapter',
+        writeBundle(output) {
+          if (this.environment?.name !== 'ssr' || !output.dir) return;
+          const getBuiltin = (
+            globalThis as {
+              process?: {
+                getBuiltinModule?: (id: string) => Record<string, (...args: unknown[]) => unknown> | undefined;
+              };
+            }
+          ).process?.getBuiltinModule;
+          const fs = getBuiltin?.('node:fs');
+          const path = getBuiltin?.('node:path');
+          if (!fs?.writeFileSync || !path?.resolve) return;
+          const metaPath = path.resolve(output.dir, 'vercel-runtime.json') as string;
+          fs.writeFileSync(metaPath, `${JSON.stringify({ runtime, entry: './index.js' }, null, 2)}\n`);
+        },
+      },
+    ],
+  };
+}
+
+export function edge(_options: EdgeAdapterOptions = {}): LithonoAdapter {
+  return {
+    name: 'edge',
+    bundleServer: true,
+    defaultEntry: 'src/index.ts',
+    ssrResolve: EDGE_SSR_RESOLVE,
+  };
 }

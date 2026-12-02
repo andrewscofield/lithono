@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { create as createManifest } from '@custom-elements-manifest/analyzer/index.js';
 import { litPlugin } from '@custom-elements-manifest/analyzer/src/features/framework-plugins/lit/lit.js';
 import { ELEMENT_GLOBS, tagFromModuleId } from '../element-id.ts';
+import { loadUiSdkCustomElementsManifest } from '../ui-sdk.ts';
 
 const require = createRequire(import.meta.url);
 function loadTypescript(): {
@@ -112,8 +113,8 @@ export function buildCustomElementsManifest(root: string): CemPackage {
   return manifest;
 }
 
-export function buildVscodeHtmlData(manifest: CemPackage) {
-  const tags: unknown[] = [
+export function buildVscodeHtmlData(manifest: CemPackage, root?: string) {
+  const tags: Array<{ name: string; description?: string; attributes?: unknown[]; references?: unknown[] }> = [
     {
       name: 'lithono-if',
       description: 'Compile-only: becomes `${when ? html`…` : nothing}`. Never a custom element.',
@@ -129,9 +130,11 @@ export function buildVscodeHtmlData(manifest: CemPackage) {
       ],
     },
   ];
+  const seenTags = new Set(tags.map((item) => item.name));
   for (const module of manifest.modules) {
     for (const declaration of module.declarations ?? []) {
       if (!declaration.tagName) continue;
+      seenTags.add(declaration.tagName);
       tags.push({
         name: declaration.tagName,
         description: declaration.description ?? `Custom element \`<${declaration.tagName}>\`.`,
@@ -147,6 +150,24 @@ export function buildVscodeHtmlData(manifest: CemPackage) {
         ],
       });
     }
+  }
+  for (const decl of loadUiSdkCustomElementsManifest(root)) {
+    if (!decl.tagName || seenTags.has(decl.tagName)) continue;
+    seenTags.add(decl.tagName);
+    tags.push({
+      name: decl.tagName,
+      description: decl.description ?? `Vercel UI SDK element \`<${decl.tagName}>\` (\`@ui-sdk/web/${decl.entry}\`).`,
+      attributes: (decl.attributes ?? []).map((attr) => ({
+        name: attr.name,
+        description: [
+          attr.description,
+          attr.type?.text ? `Type: \`${attr.type.text}\`` : undefined,
+          attr.default !== undefined ? `Default: \`${attr.default}\`` : undefined,
+        ]
+          .filter(Boolean)
+          .join(' '),
+      })),
+    });
   }
   return { version: 1.1, tags };
 }
@@ -190,7 +211,7 @@ function writeIfChanged(file: string, contents: string): boolean {
 /** Writes CEM + VS Code HTML custom data so editors can resolve custom element tags. */
 export function writeEditorMetadata(root: string): string[] {
   const manifest = buildCustomElementsManifest(root);
-  const htmlData = buildVscodeHtmlData(manifest);
+  const htmlData = buildVscodeHtmlData(manifest, root);
   const written: string[] = [];
   if (writeIfChanged(join(root, MANIFEST_FILE), `${JSON.stringify(manifest, null, 2)}\n`)) {
     written.push(MANIFEST_FILE);

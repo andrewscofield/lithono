@@ -4,4 +4,6 @@ export function loader() {
   return { title: siteTitle };
 }
 
-export const meta = () => ({ title: siteTitle });
+export function meta() {
+  return { title: siteTitle };
+}

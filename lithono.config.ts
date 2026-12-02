@@ -33,7 +33,9 @@ export default defineConfig({
     // those SDKs into a page: browser delivery stays behind the dynamic import.
     optimizeDeps: { include: ['maplibre-gl',
       '@awesome.me/webawesome/dist/components/button/button.js',
-      '@awesome.me/webawesome/dist/components/switch/switch.js'] },
+      '@awesome.me/webawesome/dist/components/switch/switch.js',
+      '@ui-sdk/web/tabs',
+      '@ui-sdk/web/dialog'] },
     server: {
       port: 5173,
     },

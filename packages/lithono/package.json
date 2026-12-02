@@ -1,12 +1,24 @@
 {
   "name": "lithono",
-  "version": "0.1.0-alpha.1",
-  "description": "Lit-first Node SSR framework with Hono and Vite",
+  "version": "0.1.0",
+  "description": "Lit-first, server-first web-component framework with Hono, Vite, Edge SSR, WebMCP, and Vercel UI SDK support",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/andrewscofield/lithono.git",
+    "directory": "packages/lithono"
+  },
+  "homepage": "https://github.com/andrewscofield/lithono#readme",
+  "bugs": {
+    "url": "https://github.com/andrewscofield/lithono/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "keywords": ["lit", "web-components", "ssr", "hono", "vite", "webmcp"],
   "type": "module",
   "engines": { "node": ">=22.13.0" },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": ["dist", "AGENTS.md", "README.md", "LICENSE"],
   "bin": { "lithono": "./dist/cli/index.js" },
   "exports": {
     ".": { "types": "./dist/src/framework/index.d.ts", "default": "./dist/src/framework/index.js" },
@@ -19,6 +31,7 @@
     "./auth": { "types": "./dist/src/framework/auth/server.d.ts", "default": "./dist/src/framework/auth/server.js" },
     "./auth/client": { "types": "./dist/src/framework/auth/client.d.ts", "default": "./dist/src/framework/auth/client.js" },
     "./animate": { "types": "./dist/src/framework/animate/index.d.ts", "default": "./dist/src/framework/animate/index.js" },
+    "./ui": { "types": "./dist/src/framework/ui/index.d.ts", "default": "./dist/src/framework/ui/index.js" },
     "./webmcp": { "types": "./dist/src/framework/webmcp/index.d.ts", "default": "./dist/src/framework/webmcp/index.js" }
   },
   "scripts": { "build": "node ../../tools/build-package.mjs", "prepack": "pnpm build" },
@@ -27,6 +40,7 @@
     "@hono/vite-dev-server": "^0.26.0",
     "@lit-labs/ssr": "4.1.0",
     "@lit-labs/ssr-client": "1.1.8",
+    "@lit-labs/ssr-dom-shim": "^1.6.0",
     "@lit/context": "^1.1.6",
     "acorn": "^8.18.0",
     "hono": "^4.13.0",
@@ -35,6 +49,18 @@
     "typescript-parser": "npm:typescript@~5.9.3",
     "zod": "^4.5.0"
   },
-  "peerDependencies": { "lit": "3.3.3", "vite": ">=8.2.0 <9", "better-auth": "^1.7.0", "animejs": "^4.5.0" },
-  "peerDependenciesMeta": { "better-auth": { "optional": true }, "animejs": { "optional": true } }
+  "peerDependencies": {
+    "lit": "3.3.3",
+    "vite": ">=8.2.0 <9",
+    "better-auth": "^1.7.0",
+    "animejs": "^4.5.0",
+    "@ui-sdk/core": "^0.1.0-beta.6",
+    "@ui-sdk/web": "^0.1.0-beta.6"
+  },
+  "peerDependenciesMeta": {
+    "better-auth": { "optional": true },
+    "animejs": { "optional": true },
+    "@ui-sdk/core": { "optional": true },
+    "@ui-sdk/web": { "optional": true }
+  }
 }

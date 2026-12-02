@@ -106,6 +106,12 @@
     },
     {
       "kind": "javascript-module",
+      "path": "src/components/ui-rating-stars/ui-rating-stars.ts",
+      "declarations": [],
+      "exports": []
+    },
+    {
+      "kind": "javascript-module",
       "path": "src/framework/animate/elements/lithono-animate.ts",
       "declarations": [],
       "exports": []

@@ -51,6 +51,9 @@ importers:
       '@lit-labs/ssr-client':
         specifier: 1.1.8
         version: 1.1.8
+      '@lit-labs/ssr-dom-shim':
+        specifier: ^1.6.0
+        version: 1.6.0
       '@lit/context':
         specifier: ^1.1.6
         version: 1.1.6
@@ -66,6 +69,12 @@ importers:
       '@types/parse5':
         specifier: ^7.0.0
         version: 7.0.0
+      '@ui-sdk/core':
+        specifier: 0.1.0-beta.6
+        version: 0.1.0-beta.6
+      '@ui-sdk/web':
+        specifier: 0.1.0-beta.6
+        version: 0.1.0-beta.6(@ui-sdk/core@0.1.0-beta.6)
       acorn:
         specifier: ^8.18.0
         version: 8.18.0
@@ -143,9 +152,18 @@ importers:
       '@lit-labs/ssr-client':
         specifier: 1.1.8
         version: 1.1.8
+      '@lit-labs/ssr-dom-shim':
+        specifier: ^1.6.0
+        version: 1.6.0
       '@lit/context':
         specifier: ^1.1.6
         version: 1.1.6
+      '@ui-sdk/core':
+        specifier: ^0.1.0-beta.6
+        version: 0.1.0-beta.6
+      '@ui-sdk/web':
+        specifier: ^0.1.0-beta.6
+        version: 0.1.0-beta.6(@ui-sdk/core@0.1.0-beta.6)
       acorn:
         specifier: ^8.18.0
         version: 8.18.0
@@ -976,6 +994,14 @@ packages:
   '@typescript-eslint/visitor-keys@8.69.0':
     resolution: {integrity: sha512-+rmdgPA+EXkNgKYvHvFfhrs35utXbwaC5PGpDquSXcoXQDKUA5UjV0LmTucG/4JXkM31BTu4TilHtrN8IVBe8w==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+
+  '@ui-sdk/core@0.1.0-beta.6':
+    resolution: {integrity: sha512-4JDArOSaTDRArUs+XXojXVNS1kf1D/aOMan6GIp8J9+cwAdijCypbClApS2jBc4SxgZbJCIDHsMlFOIPyEv8+g==}
+
+  '@ui-sdk/web@0.1.0-beta.6':
+    resolution: {integrity: sha512-GTtFQFdokQfiputXo3LdHAYPvdhqsOK/Ep9XFdDRcbQC6qgEthDuDkzKxPAa31JgC2hlg5dlIcZvpV6MPVhQAQ==}
+    peerDependencies:
+      '@ui-sdk/core': ^0.1.0-beta.6
 
   '@ungap/structured-clone@1.4.0':
     resolution: {integrity: sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ==}
@@ -2902,6 +2928,12 @@ snapshots:
     dependencies:
       '@typescript-eslint/types': 8.69.0
       eslint-visitor-keys: 5.0.1
+
+  '@ui-sdk/core@0.1.0-beta.6': {}
+
+  '@ui-sdk/web@0.1.0-beta.6(@ui-sdk/core@0.1.0-beta.6)':
+    dependencies:
+      '@ui-sdk/core': 0.1.0-beta.6
 
   '@ungap/structured-clone@1.4.0': {}
 

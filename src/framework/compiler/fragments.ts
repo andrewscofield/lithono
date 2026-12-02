@@ -5,6 +5,7 @@ import type { DefaultTreeAdapterMap } from 'parse5';
 import { toPublicModulePath } from '../element-id.ts';
 import { cssPublicPath } from './files.ts';
 import type { ExternalElementConfig } from '../config.ts';
+import { resolveUiSdkTagEntry } from '../ui-sdk.ts';
 import { extractExpressions } from './scope.ts';
 import { diagnostic, interpolations } from './parser.ts';
 import {
@@ -22,7 +23,7 @@ type Template = DefaultTreeAdapterMap['template'];
 
 const IDENT = /^[A-Za-z_$][\w$]*$/;
 
-const FRAMEWORK_TAGS = new Set(['lithono-if', 'lithono-each', 'slot']);
+const FRAMEWORK_TAGS = new Set(['lithono-if', 'lithono-each', 'lithono-icon', 'slot']);
 
 export function projectRootFromFile(file: string): string {
   const posix = file.replaceAll('\\', '/');
@@ -58,14 +59,23 @@ function componentModule(root: string, tag: string): string | null {
   return null;
 }
 
+function hasExternalTag(root: string, tag: string): boolean {
+  const map = externalElements.get(root);
+  if (!map) return false;
+  if (map[tag]) return true;
+  if (tag.startsWith('ui-') && Object.values(map).some((entry) => entry.import.startsWith('@ui-sdk/web/'))) {
+    return Boolean(resolveUiSdkTagEntry(tag));
+  }
+  return false;
+}
+
 /** Client module for a custom element tag, or null for html/css fragments. */
 export function resolveElementImport(tag: string, fromFile: string): string | null {
   if (!tag.includes('-') || tag === 'slot') return null;
   const root = projectRootFromFile(fromFile);
-  const external = externalElements.get(root)?.[tag];
   // Registration is lazy through bootstrap, including browser-only modules.
   // Do not inject an eager external import into a server template.
-  if (external) return null;
+  if (hasExternalTag(root, tag)) return null;
   const componentTs = componentModule(root, tag);
   if (componentTs) return /\.client\.(ts|js|mjs)$/.test(componentTs) ? null : toPublicModulePath(componentTs);
   for (const dir of FRAMEWORK_ELEMENT_DIRS) {
@@ -81,7 +91,7 @@ export function fragmentFilesForTag(
 ): { htmlFile: string; cssHref: string | null } | null {
   if (!tag.includes('-') || FRAMEWORK_TAGS.has(tag)) return null;
   const root = projectRootFromFile(fromFile);
-  if (externalElements.get(root)?.[tag]) return null;
+  if (hasExternalTag(root, tag)) return null;
   const htmlFile = join(root, 'src/components', tag, `${tag}.html`);
   if (!existsSync(htmlFile) || componentModule(root, tag)) return null;
   return { htmlFile, cssHref: cssPublicPath(htmlFile, root) ?? null };

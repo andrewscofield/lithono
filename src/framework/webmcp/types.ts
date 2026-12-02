@@ -108,7 +108,7 @@ export interface NativeModelContext {
   registerTool?(
     tool: NativeModelContextTool,
     options?: { signal?: AbortSignal }
-  ): void | (() => void);
+  ): void | (() => void) | Promise<void>;
   unregisterTool?(name: string): void;
   provideContext?(context: { tools: NativeModelContextTool[] }): void;
   clearContext?(): void;

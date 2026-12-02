@@ -22,6 +22,7 @@
       "lithono/auth": ["./src/framework/auth/server.ts"],
       "lithono/auth/client": ["./src/framework/auth/client.ts"],
       "lithono/animate": ["./src/framework/animate/index.ts"],
+      "lithono/ui": ["./src/framework/ui/index.ts"],
       "lithono/webmcp": ["./src/framework/webmcp/index.ts"]
     }
   },

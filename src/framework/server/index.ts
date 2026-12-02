@@ -1,3 +1,4 @@
+import './dom-shim.ts';
 import { Hono } from 'hono';
 import { logger } from 'hono/logger';
 import type { Context } from 'hono';
@@ -442,6 +443,7 @@ export type { LithonoPlugin } from '../types.ts';
 export { discoverRoutes, fileToRoute } from './routes.ts';
 export { buildElementRegistry, tagFromModuleId } from './elements.ts';
 export { streamPageResponse } from './shell.ts';
+export { installGlobalDomShim } from './dom-shim.ts';
 export {
   deriveFields,
   deriveInputSchema,

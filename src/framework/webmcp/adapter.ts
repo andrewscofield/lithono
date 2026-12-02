@@ -453,8 +453,21 @@ class DefaultWebMcpAdapter implements WebMcpAdapter {
 }
 
 function ensurePolyfill(adapter: WebMcpAdapter): void {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') return;
-  if (!globalConfig.fallback || navigator.modelContext) return;
+  if (typeof globalThis === 'undefined') return;
+  const hasNav = typeof navigator !== 'undefined';
+  const hasDoc = typeof document !== 'undefined';
+  if (!hasNav && !hasDoc) return;
+  if (!globalConfig.fallback) return;
+  if (hasNav && navigator.modelContext && (!hasDoc || document.modelContext)) return;
+
+  const existingNative =
+    (hasNav && navigator.modelContext && !isPolyfill(navigator.modelContext)
+      ? navigator.modelContext
+      : undefined) ??
+    (hasDoc && document.modelContext && !isPolyfill(document.modelContext)
+      ? document.modelContext
+      : undefined);
+
   const polyfill: NativeModelContext & { [LITHONO_POLYFILL]: true } = {
     [LITHONO_POLYFILL]: true,
     registerTool(tool, options) {
@@ -467,7 +480,12 @@ function ensurePolyfill(adapter: WebMcpAdapter): void {
         execute: (input, ctx) => tool.execute(input, { signal: ctx.signal }),
       });
       options?.signal?.addEventListener('abort', unregister, { once: true });
-      return unregister;
+      const resolved = Promise.resolve();
+      return Object.assign(unregister, {
+        then: resolved.then.bind(resolved),
+        catch: resolved.catch.bind(resolved),
+        finally: resolved.finally.bind(resolved),
+      }) as (() => void) & Promise<void>;
     },
     unregisterTool(name) {
       adapter.unregister(name);
@@ -489,19 +507,34 @@ function ensurePolyfill(adapter: WebMcpAdapter): void {
       adapter.clear();
     },
   };
-  try {
-    Object.defineProperty(navigator, 'modelContext', {
-      value: polyfill,
-      configurable: true,
-      writable: true,
-    });
-  } catch {
-    // Ignore environments with non-configurable navigator.
+
+  const targetModelContext = existingNative ?? polyfill;
+  if (hasNav && !navigator.modelContext) {
+    try {
+      Object.defineProperty(navigator, 'modelContext', {
+        value: targetModelContext,
+        configurable: true,
+        writable: true,
+      });
+    } catch {
+      // Ignore environments with non-configurable navigator.
+    }
+  }
+  if (hasDoc && !document.modelContext) {
+    try {
+      Object.defineProperty(document, 'modelContext', {
+        value: targetModelContext,
+        configurable: true,
+        writable: true,
+      });
+    } catch {
+      // Ignore environments with non-configurable document.
+    }
   }
 }
 
 function installBridge(adapter: WebMcpAdapter): void {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' && typeof document === 'undefined' && typeof navigator === 'undefined') return;
   const bridge: WebMcpBridge = {
     get tools() {
       return getWebMcpAdapter().listTools();
@@ -519,7 +552,9 @@ function installBridge(adapter: WebMcpAdapter): void {
       return configureWebMcp(config);
     },
   };
-  window.__LITHONO_WEBMCP__ = bridge;
+  if (typeof window !== 'undefined') {
+    window.__LITHONO_WEBMCP__ = bridge;
+  }
   ensurePolyfill(adapter);
 }
 

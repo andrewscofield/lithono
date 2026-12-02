@@ -12,10 +12,11 @@ Create `lithono.config.ts` and import `defineConfig` from `lithono/config`. Conf
 | --- | --- |
 | `prefix` | Optional prefix for generated component tags |
 | `elements` | Optional tag-to-registration map; ordinary explicit imports also work |
+| `uiSdk` | Optional `true` or `{ entries }` to auto-map `@ui-sdk/web` `<ui-*>` tags in `client-only` mode |
 | `server.entry` | Development app entry, defaults to `src/index.ts` |
-| `server.serverEntry` | Production runner, defaults to `src/server.ts` |
+| `server.serverEntry` | Production runner, defaults to `src/server.ts` for `node()` or `src/index.ts` for edge adapters |
 | `server.port` | Default port 5173 |
-| `adapter` | Node is the supported deployment target |
+| `adapter` | Target adapter: `node()`, `cloudflare()`, `vercel()`, or `edge()` |
 | `inline` | `styles` by default; `none` links CSS; `critical`/`all` are compatibility aliases |
 | `webmcp` | Optional WebMCP default configuration object |
 | `vite` | Additional Vite config or an environment function returning it |
@@ -82,9 +83,9 @@ The standard config emits `dist/client`, `dist/server`, and `dist/inspect`, pres
 
 ## Config helpers and types
 
-`defineConfig(config: LithonoConfigExport): LithonoConfigExport` is a typing helper that returns its argument. `LithonoConfigExport` accepts `LithonoConfig`, a promise, or `LithonoConfigFn` (`ConfigEnv` to config/promise). Related types are `LithonoServerConfig`, `ExternalElementConfig`, and `LithonoAdapter`.
+`defineConfig(config: LithonoConfigExport): LithonoConfigExport` is a typing helper that returns its argument. `LithonoConfigExport` accepts `LithonoConfig`, a promise, or `LithonoConfigFn` (`ConfigEnv` to config/promise). Related types are `LithonoServerConfig`, `ExternalElementConfig`, `UiSdkConfigOptions`, and `LithonoAdapter`.
 
-`node(): LithonoAdapter` selects the supported adapter. `cloudflare()` is an exported experimental placeholder; selecting it is rejected as unsupported. `LithonoAdapter` has `name`, optional `vitePlugins`, `ssrResolve`, and `apply(config)`; this structural interface is not a guarantee that arbitrary non-Node adapters are supported.
+`node()`, `cloudflare(options?)`, `vercel(options?)`, and `edge(options?)` return configured `LithonoAdapter` instances. `node()` preserves server modules for Node.js, while `cloudflare()`, `vercel()`, and `edge()` bundle the WinterTC Hono entry (`src/index.ts` by default) with `node` export conditions for Lit SSR. `uiSdkElements(options?)` builds a `client-only` element catalog for `@ui-sdk/web` tags, and `resolveUiSdkTagEntry(tag)` maps any `<ui-*>` tag to its `@ui-sdk/web/<entry>` subpath.
 
 Advanced config tooling can use `CONFIG_CANDIDATES`, `resolveConfigFilePath(root = process.cwd()): string | undefined`, and `loadLithonoConfig(root = process.cwd(), env = { command: 'serve', mode: 'development' }): Promise<LithonoConfig>`. Missing configuration returns `{}`. Loading failures throw a contextual error with the original cause. These use Node filesystem/Vite configuration loading and must stay outside browser code.
 

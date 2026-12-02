@@ -856,3 +856,73 @@ test('mcpForm/mcpParam helpers return expected declarative attributes and FormSu
     }
   }
 });
+
+test('lithono/webmcp polyfills document.modelContext so @ui-sdk/web/agent registerTools integrates seamlessly', async () => {
+  const { createAgent, registerTools } = await import('@ui-sdk/web/agent');
+  const savedGlobals = new Map<string, PropertyDescriptor | undefined>();
+  for (const key of ['window', 'navigator', 'document', 'MutationObserver', 'HTMLElement']) {
+    savedGlobals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+  }
+
+  try {
+    const fakeDocument: Record<string, unknown> = {
+      body: { nodeType: 1 },
+      documentElement: { nodeType: 1 },
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    const fakeNavigator: Record<string, unknown> = {};
+    const fakeWindow: Record<string, unknown> = {};
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: fakeWindow });
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: fakeNavigator });
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: fakeDocument });
+    Object.defineProperty(globalThis, 'MutationObserver', {
+      configurable: true,
+      value: class {
+        observe() {}
+        disconnect() {}
+      },
+    });
+
+    const adapter = getWebMcpAdapter();
+    assert.ok(fakeNavigator.modelContext, 'navigator.modelContext should be polyfilled');
+    assert.ok(fakeDocument.modelContext, 'document.modelContext should be polyfilled');
+
+    const disposable = (fakeDocument.modelContext as { registerTool: (tool: unknown) => unknown }).registerTool({
+      name: 'probe_thenable_tool',
+      description: 'Probe callable thenable disposer',
+      inputSchema: { type: 'object', properties: {} },
+      execute: () => ({ ok: true }),
+    });
+    assert.equal(typeof disposable, 'function');
+    assert.equal(typeof (disposable as Promise<void>).then, 'function');
+    assert.equal(typeof (disposable as Promise<void>).catch, 'function');
+    (disposable as () => void)();
+    assert.equal(adapter.listTools().some((t) => t.name === 'probe_thenable_tool'), false);
+
+    const agent = createAgent({ allow: () => true });
+    const unregister = registerTools(agent, { allow: () => true });
+    const registeredNames = adapter.listTools().map((t) => t.name);
+    assert.equal(registeredNames.includes('snapshot'), true);
+    assert.equal(registeredNames.includes('act'), true);
+    assert.equal(registeredNames.includes('query'), true);
+
+    const snapshotTool = adapter.listTools().find((t) => t.name === 'snapshot');
+    assert.equal(snapshotTool?.annotations?.readOnlyHint, true);
+    assert.equal(snapshotTool?.annotations?.untrustedContentHint, true);
+
+    const actTool = adapter.listTools().find((t) => t.name === 'act');
+    assert.equal(actTool?.annotations?.consequentialHint, true);
+
+    unregister();
+    // Wait a microtask for AbortController listeners
+    await Promise.resolve();
+  } finally {
+    for (const [key, desc] of savedGlobals) {
+      if (desc) Object.defineProperty(globalThis, key, desc);
+      else delete (globalThis as Record<string, unknown>)[key];
+    }
+  }
+});

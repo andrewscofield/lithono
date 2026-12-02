@@ -10,7 +10,7 @@ execFileSync('pnpm', ['exec', 'vite', 'build'], { cwd: fixture, stdio: 'inherit'
 const deployment = mkdtempSync(join(tmpdir(), 'lithono-phase5-'));
 cpSync(resolve(fixture, 'dist'), resolve(deployment, 'dist'), { recursive: true });
 const rootPackage = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
-const names = ['@hono/node-server', 'hono', 'lit', '@lit/context', '@lit-labs/ssr', '@lit-labs/ssr-client', 'zod', ...(example ? ['animejs', 'better-auth', 'maplibre-gl', 'shiki'] : [])];
+const names = ['@hono/node-server', 'hono', 'lit', '@lit/context', '@lit-labs/ssr', '@lit-labs/ssr-client', 'zod', ...(example ? ['@ui-sdk/core', 'animejs', 'better-auth', 'maplibre-gl', 'shiki'] : [])];
 const declared = { ...rootPackage.devDependencies, ...rootPackage.dependencies };
 writeFileSync(resolve(deployment, 'package.json'), JSON.stringify({ private: true, type: 'module', dependencies: Object.fromEntries(names.map((name) => {
   if (!declared[name]) throw new Error(`Missing deployment dependency: ${name}`);

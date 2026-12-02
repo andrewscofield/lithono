@@ -1,3 +1,4 @@
+import './dom-shim.ts';
 import { ElementRenderer, LitElementRenderer, render } from '@lit-labs/ssr';
 import { collectResult } from '@lit-labs/ssr/lib/render-result.js';
 import type { RenderInfo } from '@lit-labs/ssr';

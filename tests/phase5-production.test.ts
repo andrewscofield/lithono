@@ -1,18 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, readFileSync, existsSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { build } from 'vite';
+import { pathToFileURL } from 'node:url';
+import { build, createBuilder } from 'vite';
 import { lithono, lithonoViteConfig } from '../src/framework/vite.ts';
-import { applyAdapter, cloudflare } from '../src/framework/adapters/index.ts';
+import { applyAdapter, cloudflare, edge, node, vercel } from '../src/framework/adapters/index.ts';
 import { discoverRoutes } from '../src/framework/server/routes.ts';
 import { loadLithonoConfig } from '../src/framework/config.ts';
 import { execFileSync } from 'node:child_process';
 
-test('unsupported adapters and explicit prerender fail; static discovery does not claim prerender', () => {
-  assert.throws(() => applyAdapter({}, cloudflare()), /cloudflare is experimental and unsupported/);
+test('adapters support node, cloudflare, vercel, and edge while unknown adapters and explicit prerender fail', () => {
+  assert.doesNotThrow(() => applyAdapter({}, node()));
+  assert.doesNotThrow(() => applyAdapter({}, cloudflare()));
+  assert.doesNotThrow(() => applyAdapter({}, vercel()));
+  assert.doesNotThrow(() => applyAdapter({}, edge()));
   assert.throws(() => applyAdapter({}, { name: 'unknown' }), /unsupported/);
   assert.throws(() => discoverRoutes({ '/src/pages/page.ts': { prerender: true } }), /prerender.*experimental and unsupported/);
   assert.equal(discoverRoutes({ '/src/pages/page.ts': {} })[0].prerender, false);
@@ -93,4 +97,60 @@ test('readable Lit and hydration support stay compatible without global developm
     assert.match(code, /Lit is in dev mode/);
     assert.match(code, /development\/lit-element-hydrate-support/);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('cloudflare, vercel, and edge adapters bundle a node-free WinterTC SSR server and render light-DOM Lit SSR', async () => {
+  const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+  const fixtureSrc = fileURLToPath(new URL('./phase5-production/', import.meta.url));
+  const root = mkdtempSync(join(tmpdir(), 'lithono-edge-adapter-'));
+  const previousCwd = process.cwd();
+  try {
+    cpSync(join(fixtureSrc, 'src'), join(root, 'src'), { recursive: true });
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'edge-fixture', type: 'module' }));
+    symlinkSync(join(repoRoot, 'node_modules'), join(root, 'node_modules'), 'dir');
+
+    for (const [adapterName, adapterCode, expectedMeta] of [
+      ['cloudflare', `cloudflare({ name: 'edge-test-worker' })`, 'dist/wrangler.json'],
+      ['vercel', `vercel({ runtime: 'edge' })`, 'dist/server/vercel-runtime.json'],
+      ['edge', `edge()`, undefined],
+    ] as const) {
+      rmSync(join(root, 'dist'), { recursive: true, force: true });
+      writeFileSync(
+        join(root, 'lithono.config.ts'),
+        `import { ${adapterName}, defineConfig } from '${join(repoRoot, 'src/framework/config.ts')}';\n` +
+        `export default defineConfig({ inline: 'styles', adapter: ${adapterCode} });\n`
+      );
+      process.chdir(root);
+      const configFactory = lithonoViteConfig({ logLevel: 'silent' });
+      const resolvedConfig = await configFactory({ command: 'build', mode: 'production' });
+      assert.equal(resolvedConfig.environments?.ssr?.resolve?.noExternal, true);
+      const builder = await createBuilder(resolvedConfig);
+      await builder.buildApp();
+
+      if (expectedMeta) {
+        assert.equal(existsSync(join(root, expectedMeta)), true, `${adapterName} should emit ${expectedMeta}`);
+      }
+      const serverBundlePath = join(root, 'dist/server/index.js');
+      assert.equal(existsSync(serverBundlePath), true, `${adapterName} should emit dist/server/index.js`);
+      const serverCode = readFileSync(serverBundlePath, 'utf8');
+      assert.doesNotMatch(serverCode, /\bfrom\s+['"]node:(?:fs|path|vm|stream|async_hooks)['"]/);
+
+      const mod = await import(`${pathToFileURL(serverBundlePath).href}?t=${Date.now()}-${adapterName}`);
+      const app = mod.default as { fetch: (req: Request) => Promise<Response> };
+      const staticRes = await app.fetch(new Request('http://edge.test/'));
+      assert.equal(staticRes.status, 200);
+      const staticHtml = await staticRes.text();
+      assert.match(staticHtml, /Static production route/);
+      assert.match(staticHtml, /<static-element/);
+
+      const interactiveRes = await app.fetch(new Request('http://edge.test/interactive'));
+      assert.equal(interactiveRes.status, 200);
+      const interactiveHtml = await interactiveRes.text();
+      assert.match(interactiveHtml, /Interactive production route/);
+      assert.match(interactiveHtml, /<production-counter[^>]*defer-hydration/);
+    }
+  } finally {
+    process.chdir(previousCwd);
+    rmSync(root, { recursive: true, force: true });
+  }
 });

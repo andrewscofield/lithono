@@ -68,6 +68,73 @@ A component imported during SSR must tolerate the server environment. DOM access
 
 For a genuinely browser-only module, configure an element registration with `mode: 'client-only'` and render useful fallback HTML. This is how the documentation's copy controls enhance already-highlighted server markup.
 
-See [rendering](/docs/rendering), [configuration](/docs/reference-config), and [styling](/docs/styling) for the related boundaries.
+## Headless light-DOM primitives with Vercel UI SDK
+
+`@ui-sdk/web` provides accessible, unstyled custom element parts (`<ui-tabs>`, `<ui-dialog>`, `<ui-combobox>`, `<ui-field>`, and more) that render in the light DOM and wrap native `<button>`, `<input>`, and `<label>` controls without overwriting Lit hydration markers.
+
+Enable automatic per-route lazy loading for `<ui-*>` tags in `lithono.config.ts` with `uiSdk: true` (or spread `uiSdkElements()` into `elements`):
+
+```ts title="lithono.config.ts"
+import { defineConfig, node } from 'lithono/config';
+
+export default defineConfig({
+  adapter: node(),
+  uiSdk: true,
+});
+```
+
+When `@ui-sdk/web/agent` is also used in client code (`createAgent` + `registerTools`), `lithono/webmcp` bridges `document.modelContext` and `navigator.modelContext` so widget-level `snapshot`, `query`, and `act` tools register alongside route action and form tools. See [configuration](/docs/reference-config) and [WebMCP](/docs/webmcp).
+
+To enhance your own light-DOM components with `@ui-sdk/core` behaviors without writing ARIA/roving-focus plumbing by hand, install `@ui-sdk/core` and attach `UiPrimitiveController` from `lithono/ui` alongside the concise primitive builders (`defineChoicePrimitive`, `defineDisclosurePrimitive`, `defineTogglePrimitive`, `defineTabsPrimitive`) or raw `@ui-sdk/core` primitives:
+
+```ts title="src/components/ui-rating-stars/ui-rating-stars.ts"
+import { html } from 'lit';
+import { property } from 'lit/decorators.js';
+import { LithonoElement } from 'lithono/client';
+import { UiPrimitiveController, defineChoicePrimitive } from 'lithono/ui';
+
+export const ratingPrimitive = defineChoicePrimitive({
+  name: 'rating',
+  slot: 'star',
+  valueType: 'number',
+  defaultValue: 0,
+});
+
+export default class UiRatingStars extends LithonoElement {
+  @property({ type: Number, reflect: true }) value = 0;
+
+  rating = new UiPrimitiveController(this, ratingPrimitive, {
+    itemSelector: 'button[data-value]',
+    getOptions: () => ({
+      value: this.value,
+      onValueChange: (next) => { this.value = next; },
+    }),
+  });
+
+  render() { return html``; }
+}
+```
+
+In `page.html` and `layout.html` templates, `LithonoPage` and `LithonoLayout` also listen for UI SDK change events (`valuechange`, `checkedchange`, `openchange`, `itemselect`) when an element declares `data-url-param="<name>"` or `data-action="<actionName>"`, automatically syncing URL state or invoking route actions while enabling page hydration.
+
+## Deduplicated icons with `<lithono-icon>`
+
+Keep raw `<svg>` paths out of page and component templates. Store standalone `.svg` files under `src/assets/icons/<name>.svg` and render them with `<lithono-icon>`:
+
+```html
+<button type="button">
+  <lithono-icon name="search" size="18" color="var(--muted)"></lithono-icon>
+  Search
+</button>
+```
+
+At compile time, `<lithono-icon name="search">` compiles to a shared `virtual:lithono-icon/search` module import. Even if an icon appears across twenty templates, its SVG markup is bundled once and unused icons in `src/assets/icons/` are omitted.
+
+- `size` sets both `width` and `height` unless `width` or `height` is passed explicitly.
+- `color` injects `color: ...` on the `<svg>`, and icons without an explicit `fill` or `stroke` default to `fill="currentColor"`.
+- Decorative icons default to `aria-hidden="true"` unless `aria-label`, `aria-labelledby`, or `role="img"` is provided.
+- Always include the closing `</lithono-icon>` tag, and wrap conditional icons in `<lithono-if>` around static `name="..."` tags.
+
+See [rendering](/docs/rendering), [reactive controllers](/docs/reference-controllers), [configuration](/docs/reference-config), and [styling](/docs/styling) for the related boundaries.
 
 For a complete component application rather than a small illustrative snippet, run [the executable lifecycle checkpoint](/docs/executable-examples). Its actual source is typechecked and exercised for subscriptions, browser lifecycle cleanup, native fallback, and reduced motion.

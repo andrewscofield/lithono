@@ -25,7 +25,7 @@ export interface ResolvedAssets {
   linkedStylesheets?: string[];
 }
 function isDev(): boolean {
-  return import.meta.env.DEV === true;
+  return import.meta.env?.DEV === true;
 }
 
 function loadManifest(): Manifest {

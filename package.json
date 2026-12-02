@@ -1,6 +1,6 @@
 {
   "name": "lithono-demo",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -33,7 +33,10 @@
     "cli": "tsx ./cli/index.ts",
     "check": "tsx ./cli/index.ts check",
     "manifest": "tsx ./src/framework/editor/manifest.ts",
-    "ide:install": "node ./tools/lithono-ide/install.cjs"
+    "ide:install": "node ./tools/lithono-ide/install.cjs",
+    "release:check": "node tools/release-check.mjs",
+    "release:dry-run": "pnpm build:packages && pnpm release:check && pnpm --filter lithono publish --dry-run --no-git-checks && pnpm --filter create-lithono publish --dry-run --no-git-checks",
+    "release:publish": "pnpm build:packages && pnpm release:check && pnpm --filter lithono publish --access public && pnpm --filter create-lithono publish --access public"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.0",
@@ -52,11 +55,14 @@
     "@hono/vite-dev-server": "^0.26.0",
     "@lit-labs/ssr": "4.1.0",
     "@lit-labs/ssr-client": "1.1.8",
+    "@lit-labs/ssr-dom-shim": "^1.6.0",
     "@lit/context": "^1.1.6",
     "@playwright/test": "^1.64.0",
     "@types/mdast": "^4.0.4",
     "@types/node": "^22.18.0",
     "@types/parse5": "^7.0.0",
+    "@ui-sdk/core": "0.1.0-beta.6",
+    "@ui-sdk/web": "0.1.0-beta.6",
     "acorn": "^8.18.0",
     "eslint": "^9.10.0",
     "eslint-plugin-lit": "^1.15.0",

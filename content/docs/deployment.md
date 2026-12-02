@@ -1,10 +1,10 @@
 ---
-title: Build and deploy to Node
-description: Ship the emitted client and server trees with runtime dependencies and durable application data.
+title: Build and deploy
+description: Ship the emitted client and server trees to Node.js or WinterTC edge runtimes with durable application data.
 section: Guides
 ---
 
-The supported alpha deployment target is buffered SSR on Node.js. A successful local dev server is not the same as an independently deployable production artifact.
+Lithono runs on Node.js buffered SSR as well as WinterTC-compatible edge and serverless targets (`cloudflare()`, `vercel()`, and `edge()`) using an integrated Web-standard DOM shim (`installGlobalDomShim()`) and Hono fetch handlers. A successful local dev server is not the same as an independently deployable production artifact.
 
 ## Build the application
 
@@ -43,7 +43,18 @@ export default defineConfig({
 
 `styles` inlines whole route stylesheets once. `none` emits stylesheet links. The compatibility values `critical` and `all` do not implement critical-CSS extraction.
 
-Cloudflare adapter requests and prerender requests currently fail explicitly because those capabilities are not implemented. Plan deployment around the supported target rather than copying another framework's adapter recipe.
+To target Cloudflare Workers, Vercel, or another WinterTC runtime (such as Deno, Bun, or Fastly Compute), swap `node()` for `cloudflare()`, `vercel()`, or `edge()` in `lithono.config.ts`:
+
+```ts title="lithono.config.ts"
+import { cloudflare, defineConfig } from 'lithono/config';
+
+export default defineConfig({
+  adapter: cloudflare({ name: 'my-lithono-worker' }),
+  inline: 'styles',
+});
+```
+
+Edge adapters bundle the Hono server entry (`src/index.ts` by default) with `node` export conditions for Lit SSR and omit Node-only runtime modules from the production server graph. `cloudflare()` also emits `dist/wrangler.json` pointing to `./server/index.js` and `./client` static assets. Explicit route-level `prerender: true` remains experimental and unsupported.
 
 ## Keep secrets and integrations server-side
 
