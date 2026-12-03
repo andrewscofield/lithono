@@ -221,6 +221,64 @@ export function collectLoaderKeys(
   return [...keys].sort();
 }
 
+const BUILTIN_ELEMENT_PROPS = new Set([
+  'id',
+  'title',
+  'hidden',
+  'slot',
+  'style',
+  'classList',
+  'className',
+  'dataset',
+  'shadowRoot',
+  'renderRoot',
+  'updateComplete',
+  'children',
+  'childNodes',
+  'parentElement',
+  'parentNode',
+  'localName',
+  'tagName',
+  'innerHTML',
+  'outerHTML',
+  'textContent',
+  'staticRoot',
+  'lithono',
+  'pageData',
+  'actions',
+  'params',
+  'pageUrl',
+  'pageChildren',
+  'actionMap',
+  'data',
+  'failure',
+  'session',
+]);
+
+/** Collect component property names read via `this.<prop>` in an HTML-only component template. */
+export function collectThisProperties(source: string): string[] {
+  const props = new Set<string>();
+  for (const expr of extractExpressions(source)) {
+    const ast = parseModule(`const __expression = (${expr}\n);`, 'expression.ts');
+    const visit = (node: ts.Node): void => {
+      if (ts.isTypeNode(node)) return;
+      if (
+        ts.isPropertyAccessExpression(node) &&
+        node.expression.kind === ts.SyntaxKind.ThisKeyword
+      ) {
+        const isCallTarget = ts.isCallExpression(node.parent) && node.parent.expression === node;
+        const name = node.name.text;
+        if (!isCallTarget && !BUILTIN_ELEMENT_PROPS.has(name)) {
+          props.add(name);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(ast);
+  }
+  return [...props].sort();
+}
+
 interface WalkableNode {
   attrs?: { name: string }[];
   childNodes?: WalkableNode[];

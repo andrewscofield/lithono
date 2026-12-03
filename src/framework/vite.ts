@@ -14,7 +14,11 @@ import {
   type ViteDevServer,
 } from 'vite';
 import { loadLithonoConfig, type LithonoConfig } from './config.ts';
-import { setExternalElements } from './compiler/fragments.ts';
+import {
+  findDuplicateComponentTags,
+  isHtmlOnlyElement,
+  setExternalElements,
+} from './compiler/fragments.ts';
 import { resolveUiSdkTagEntry, uiSdkElements } from './ui-sdk.ts';
 import { isElementSourceFile, writeEditorMetadata } from './editor/manifest.ts';
 import { ELEMENT_GLOBS, ELEMENT_WATCH_DIRS } from './element-id.ts';
@@ -87,11 +91,19 @@ function listFiles(root: string, pattern: string): string[] {
     .sort();
 }
 
+function listHtmlElementFiles(root: string): string[] {
+  return globSync('src/components/**/*.html', { cwd: root })
+    .map((file) => file.replaceAll('\\', '/'))
+    .filter((file) => isHtmlOnlyElement(resolve(root, file)))
+    .sort();
+}
+
 function listElementFiles(root: string): string[] {
   const files = new Set<string>();
   for (const pattern of ELEMENT_GLOBS) {
     for (const file of listFiles(root, pattern)) files.add(file);
   }
+  for (const file of listHtmlElementFiles(root)) files.add(file);
   return [...files].sort();
 }
 
@@ -198,6 +210,16 @@ function getExternalElementEntry(tag: string, config: LithonoConfig, root: strin
 }
 
 function elementEntries(root: string, config: LithonoConfig, options?: { forServer?: boolean }): string[] {
+  const duplicates = findDuplicateComponentTags(root);
+  if (duplicates.length > 0) {
+    const details = duplicates
+      .map((dup) => `  <${dup.tag}>: ${dup.dirs.join(', ')}`)
+      .join('\n');
+    throw new Error(
+      `Lithono: duplicate component tag names found under src/components/:\n${details}\n` +
+      'Custom element tag names must be globally unique across src/components/.'
+    );
+  }
   const files = [...listElementFiles(root), ...listPageHtml(root)];
   const entries = files.map((file) => {
     const spec = toImportPath(root, file);

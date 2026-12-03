@@ -1,5 +1,5 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, globSync, readFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { parseFragment } from 'parse5';
 import type { DefaultTreeAdapterMap } from 'parse5';
 import { toPublicModulePath } from '../element-id.ts';
@@ -32,14 +32,81 @@ export function projectRootFromFile(file: string): string {
   return process.cwd();
 }
 
+const COMPONENT_SCRIPT_EXTS = ['ts', 'js', 'mjs', 'client.ts', 'client.js', 'client.mjs'] as const;
+
+export function findDuplicateComponentTags(root: string): Array<{ tag: string; dirs: string[] }> {
+  const dirsByTag = new Map<string, Set<string>>();
+  for (const rel of globSync('src/components/**/*.{ts,js,mjs,html}', { cwd: root })) {
+    const posix = rel.replaceAll('\\', '/');
+    if (posix.endsWith('.d.ts')) continue;
+    const base = basename(posix)
+      .replace(/\.(?:client\.)?(?:ts|js|mjs|html)$/, '')
+      .toLowerCase();
+    const dir = dirname(posix);
+    if (!base.includes('-') || basename(dir).toLowerCase() !== base) continue;
+    const set = dirsByTag.get(base) ?? new Set<string>();
+    set.add(dir);
+    dirsByTag.set(base, set);
+  }
+  const duplicates: Array<{ tag: string; dirs: string[] }> = [];
+  for (const [tag, dirs] of dirsByTag.entries()) {
+    if (dirs.size > 1) {
+      duplicates.push({ tag, dirs: [...dirs].sort() });
+    }
+  }
+  return duplicates.sort((a, b) => a.tag.localeCompare(b.tag));
+}
+
+export function findComponentDirForTag(root: string, tag: string): string | null {
+  const direct = join(root, 'src/components', tag);
+  const matches = new Set<string>();
+  for (const rel of globSync(`src/components/**/${tag}/${tag}.{ts,js,mjs,html}`, { cwd: root })) {
+    matches.add(dirname(rel.replaceAll('\\', '/')));
+  }
+  for (const rel of globSync(`src/components/**/${tag}/${tag}.client.{ts,js,mjs}`, { cwd: root })) {
+    matches.add(dirname(rel.replaceAll('\\', '/')));
+  }
+  if (matches.size > 1) {
+    const list = [...matches].sort().join(', ');
+    throw new Error(
+      `Lithono: duplicate component tag "<${tag}>" found in ${list}. Component tag names must be unique across src/components/.`
+    );
+  }
+  if (matches.size === 1) {
+    return join(root, [...matches][0]!);
+  }
+  return existsSync(direct) ? direct : null;
+}
+
+function hasSiblingScript(htmlFile: string): boolean {
+  const base = htmlFile.replace(/\.html$/, '');
+  return COMPONENT_SCRIPT_EXTS.some((ext) => existsSync(`${base}.${ext}`));
+}
+
+/**
+ * An HTML+CSS component under `src/components/**` with no sibling script file
+ * compiles into a real Light-DOM `LithonoElement` when it uses `this.*`,
+ * event bindings (`@event`), or Lit template expressions (like `when()` / `html``).
+ * Legacy bare-identifier templates (`${title}`, `${children}`) remain inline fragments.
+ */
+export function isHtmlOnlyElement(file: string): boolean {
+  const posix = file.replaceAll('\\', '/').split('?')[0] ?? file;
+  if (!posix.endsWith('.html') || !posix.includes('/src/components/')) return false;
+  const resolved = existsSync(posix) ? posix : join(process.cwd(), posix.replace(/^\//, ''));
+  if (!existsSync(resolved) || hasSiblingScript(resolved)) return false;
+  const source = readFileSync(resolved, 'utf8');
+  if (/\bthis\.[A-Za-z_$]/.test(source)) return true;
+  if (/\s@[a-zA-Z]/.test(source)) return true;
+  if (/\bhtml\s*`/.test(source)) return true;
+  return false;
+}
+
 export function isHtmlCssFragment(file: string): boolean {
   const posix = file.replaceAll('\\', '/').split('?')[0] ?? file;
   if (!posix.endsWith('.html') || !posix.includes('/src/components/')) return false;
-  const tsAbs = posix.replace(/\.html$/, '.ts');
-  const tsCwd = join(process.cwd(), posix.replace(/^\//, '')).replace(/\.html$/, '.ts');
-  if (existsSync(tsAbs) || existsSync(tsCwd)) return false;
-  const htmlCwd = join(process.cwd(), posix.replace(/^\//, ''));
-  return existsSync(posix) || existsSync(htmlCwd);
+  const resolved = existsSync(posix) ? posix : join(process.cwd(), posix.replace(/^\//, ''));
+  if (!existsSync(resolved) || hasSiblingScript(resolved)) return false;
+  return !isHtmlOnlyElement(resolved);
 }
 
 const FRAMEWORK_ELEMENT_DIRS = ['src/framework/animate/elements'] as const;
@@ -52,8 +119,10 @@ export function setExternalElements(root: string, elements: Record<string, Exter
 }
 
 function componentModule(root: string, tag: string): string | null {
-  for (const extension of ['ts', 'js', 'mjs', 'client.ts', 'client.js', 'client.mjs']) {
-    const file = join(root, 'src/components', tag, `${tag}.${extension}`);
+  const dir = findComponentDirForTag(root, tag);
+  if (!dir) return null;
+  for (const extension of COMPONENT_SCRIPT_EXTS) {
+    const file = join(dir, `${tag}.${extension}`);
     if (existsSync(file)) return file;
   }
   return null;
@@ -69,7 +138,7 @@ function hasExternalTag(root: string, tag: string): boolean {
   return false;
 }
 
-/** Client module for a custom element tag, or null for html/css fragments. */
+/** Client module for a custom element tag, or null for legacy inline html/css fragments. */
 export function resolveElementImport(tag: string, fromFile: string): string | null {
   if (!tag.includes('-') || tag === 'slot') return null;
   const root = projectRootFromFile(fromFile);
@@ -78,8 +147,15 @@ export function resolveElementImport(tag: string, fromFile: string): string | nu
   if (hasExternalTag(root, tag)) return null;
   const componentTs = componentModule(root, tag);
   if (componentTs) return /\.client\.(ts|js|mjs)$/.test(componentTs) ? null : toPublicModulePath(componentTs);
-  for (const dir of FRAMEWORK_ELEMENT_DIRS) {
-    const file = join(root, dir, `${tag}.ts`);
+  const dir = findComponentDirForTag(root, tag);
+  if (dir) {
+    const htmlFile = join(dir, `${tag}.html`);
+    if (existsSync(htmlFile) && isHtmlOnlyElement(htmlFile)) {
+      return toPublicModulePath(htmlFile);
+    }
+  }
+  for (const frameworkDir of FRAMEWORK_ELEMENT_DIRS) {
+    const file = join(root, frameworkDir, `${tag}.ts`);
     if (existsSync(file)) return toPublicModulePath(file);
   }
   return null;
@@ -92,8 +168,11 @@ export function fragmentFilesForTag(
   if (!tag.includes('-') || FRAMEWORK_TAGS.has(tag)) return null;
   const root = projectRootFromFile(fromFile);
   if (hasExternalTag(root, tag)) return null;
-  const htmlFile = join(root, 'src/components', tag, `${tag}.html`);
-  if (!existsSync(htmlFile) || componentModule(root, tag)) return null;
+  if (componentModule(root, tag)) return null;
+  const dir = findComponentDirForTag(root, tag);
+  if (!dir) return null;
+  const htmlFile = join(dir, `${tag}.html`);
+  if (!existsSync(htmlFile) || isHtmlOnlyElement(htmlFile)) return null;
   return { htmlFile, cssHref: cssPublicPath(htmlFile, root) ?? null };
 }
 

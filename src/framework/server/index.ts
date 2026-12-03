@@ -153,7 +153,8 @@ function collectHydrateModules(route: ResolvedRoute, renderedTags: string[], reg
   for (const tag of tags) {
     const entry = registry.get(tag);
     const ctor = customElements.get(tag) as { hydrate?: boolean } | undefined;
-    if (entry && !entry.id.endsWith('.html') && (entry.clientOnly || ctor?.hydrate !== false)) modules.push(toPublicModulePath(entry.id));
+    const isPageHtml = Boolean(entry && entry.id.endsWith('.html') && entry.id.includes('/src/pages/'));
+    if (entry && !isPageHtml && (entry.clientOnly || ctor?.hydrate !== false)) modules.push(toPublicModulePath(entry.id));
   }
   return [...new Set(modules)];
 }

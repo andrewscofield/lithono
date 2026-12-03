@@ -168,15 +168,15 @@ export const VISUAL_REGIONS: Record<Exclude<VisualFocus, 'all'>, VisualRegionSpe
   },
   fragment: {
     id: 'fragment',
-    title: 'HTML/CSS Include (Fragment)',
-    shortTitle: 'Include (0 JS)',
-    folder: 'src/components/book-badge/*',
-    badge: 'Compile-time Include · 0 JS',
+    title: 'HTML/CSS Component (0 JS)',
+    shortTitle: 'HTML Component',
+    folder: 'src/components/ui/book-badge/*',
+    badge: 'Light-DOM · 0 JS',
     badgeTone: 'zero-js',
     summary:
-      'Just .html + .css with no .ts file — NOT a custom element in the DOM. At compile time, Lithono replaces <book-badge label="..."> with its HTML, substitutes ${label}, and pulls in book-badge.css with zero JS.',
-    owns: 'Reusable markup + styles (badges, headers, cards) with zero browser JS',
-    dataFlow: '<book-badge label="${data.book.status}"> → <span class="book-badge">${data.book.status}</span>',
+      'Just .html + .css with no .ts file. Lithono auto-generates a tiny Light-DOM LithonoElement (static hydrate = false), renders <book-badge> on the server, collects book-badge.css, and ships zero JS.',
+    owns: 'Reusable Light-DOM web components (badges, inputs, cards) without needing a .ts file',
+    dataFlow: '<book-badge label="${data.book.status}"> → this.label inside book-badge.html',
   },
   component: {
     id: 'component',
@@ -284,15 +284,15 @@ export const VISUAL_FILES: readonly VisualFileSpec[] = [
     id: 'fragment-html',
     region: 'fragment',
     name: 'book-badge.html',
-    path: 'src/components/book-badge/book-badge.html',
+    path: 'src/components/ui/book-badge/book-badge.html',
     layer: 'html',
     runtime: 'ssr',
-    shortRole: 'Compile-time include — ${label} receives the caller’s label="..." attribute (no .ts needed)',
+    shortRole: 'HTML-only Light-DOM component — this.label auto-binds to label="..." (0 JS)',
     lines: [
       {
-        text: '<span class="book-badge">${label}</span>',
+        text: '<span class="book-badge">${this.label}</span>',
         connection: 'fragment-inline',
-        note: 'label ← caller’s label="..." attr',
+        note: 'this.label ← label="..." attr',
       },
     ],
   },
@@ -300,7 +300,7 @@ export const VISUAL_FILES: readonly VisualFileSpec[] = [
     id: 'fragment-css',
     region: 'fragment',
     name: 'book-badge.css',
-    path: 'src/components/book-badge/book-badge.css',
+    path: 'src/components/ui/book-badge/book-badge.css',
     layer: 'css',
     runtime: 'ssr',
     shortRole: 'Automatically collected with the route CSS',
@@ -366,11 +366,11 @@ export const VISUAL_CONNECTIONS: readonly VisualConnectionSpec[] = [
   },
   {
     id: 'fragment-inline',
-    label: 'Include Inlines (0 JS)',
+    label: 'HTML-Only Web Component (0 JS)',
     from: '<book-badge label="${data.book.status}">',
-    to: '<span class="book-badge">${data.book.status}</span>',
+    to: 'ui/book-badge/book-badge.html (${this.label})',
     summary:
-      'Because book-badge has no .ts file, it never becomes a custom element. Lithono replaces the tag at compile time, substitutes ${label} with data.book.status, and collects book-badge.css.',
+      'Without a .ts file, Lithono auto-generates a Light-DOM LithonoElement for <book-badge> with static properties = { label } and static hydrate = false — real web component in the DOM, zero JS in the browser.',
   },
   {
     id: 'trio-hydrate',
@@ -402,13 +402,15 @@ export const VISUAL_BUILT_BUCKETS: readonly VisualBuiltBucket[] = [
     badge: 'Instant first paint',
     badgeTone: 'zero-js',
     summary:
-      'Templates render full HTML on the server. <book-badge label="..."> is replaced at compile time with <span class="book-badge">In stock</span> (zero JS), and route/component CSS is collected once.',
+      'Templates render full HTML on the server. <book-badge> renders as a real Light-DOM web component with zero browser JS (hydrate = false), and route/component CSS is collected once.',
     fileIds: ['layout-html', 'page-html', 'fragment-html', 'layout-css', 'page-css', 'fragment-css', 'component-css'],
     outputPreview: [
       '<style>/* layout + page + book-badge + stock-counter CSS */</style>',
       '<header>Chapter House</header>',
-      '<!-- <book-badge label="${data.book.status}"> was replaced with: -->',
-      '<article><span class="book-badge">In stock</span><h1>The Native Web</h1>...</article>',
+      '<article>',
+      '  <book-badge label="In stock"><span class="book-badge">In stock</span></book-badge>',
+      '  <h1>The Native Web</h1>...',
+      '</article>',
     ],
   },
   {
@@ -431,5 +433,5 @@ export function visualSummaryMarkdown(config: VisualGuideConfig): string {
   if (region) {
     return `> **Visual architecture (${region.title}):** ${region.summary} (${region.dataFlow}). Interactive view available at [${config.expandHref}](${config.expandHref}).`;
   }
-  return `> **Visual architecture (Layout → Page → Fragment & Component Trio):** \`layout.*\` wraps \`page.*\` through \`<slot>\`; \`page.ts\` runs on the server and feeds \`data.*\` to \`page.html\`; HTML/CSS fragments like \`<book-badge>\` inline with zero JS; component trios like \`<stock-counter>\` combine \`.ts\`, \`.html\`, and \`.css\` into hydrated browser islands. Interactive view available at [${config.expandHref}](${config.expandHref}).`;
+  return `> **Visual architecture (Layout → Page → HTML Component & Component Trio):** \`layout.*\` wraps \`page.*\` through \`<slot>\`; \`page.ts\` runs on the server and feeds \`data.*\` to \`page.html\`; HTML/CSS-only components like \`<book-badge>\` auto-generate Light-DOM web components with zero JS; full component trios like \`<stock-counter>\` combine \`.ts\`, \`.html\`, and \`.css\` into hydrated browser islands. Interactive view available at [${config.expandHref}](${config.expandHref}).`;
 }

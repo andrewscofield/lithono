@@ -2,6 +2,7 @@ import { existsSync, globSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import ts from 'typescript-parser';
 import { listPageHtml } from '../compiler/files.ts';
+import { findDuplicateComponentTags } from '../compiler/fragments.ts';
 import { compileComponentRender, compileHtmlModule } from '../compiler/html.ts';
 import { analyzeModule } from '../compiler/parser.ts';
 import { extractExpressions, freeIdents } from '../compiler/scope.ts';
@@ -80,6 +81,14 @@ export function checkProjectConventions(root: string): ConventionWarning[] {
 
   const componentHtmlFiles = listPosix(root, 'src/components/**/*.html');
   const htmlFiles = [...pageHtmlFiles, ...componentHtmlFiles];
+
+  for (const duplicate of findDuplicateComponentTags(root)) {
+    warnings.push({
+      file: 'src/components',
+      rule: 'duplicate-component-tag',
+      message: `Duplicate custom element tag <${duplicate.tag}> defined in multiple folders: ${duplicate.dirs.join(', ')}. Custom element tag names must be globally unique across src/components/.`,
+    });
+  }
 
   const pageHtmlSet = new Set(pageHtmlFiles);
   for (const rel of htmlFiles) {

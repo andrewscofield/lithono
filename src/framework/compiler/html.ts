@@ -5,7 +5,13 @@ import MagicString from 'magic-string';
 import ts from 'typescript-parser';
 import type { DefaultTreeAdapterMap } from 'parse5';
 import { classNameFromTag, kindFromBase, tagFromPageFile, type RouteKindName } from './tags.ts';
-import { collectLitHelpers, collectLoaderKeys, extractExpressions, LIT_DIRECTIVE_MODULES } from './scope.ts';
+import {
+  collectLitHelpers,
+  collectLoaderKeys,
+  collectThisProperties,
+  extractExpressions,
+  LIT_DIRECTIVE_MODULES,
+} from './scope.ts';
 import { tagFromModuleId } from '../element-id.ts';
 import { cssPublicPath } from './files.ts';
 import {
@@ -757,7 +763,9 @@ function compileHtmlInternal(source: string, options: CompileOptions): CompiledH
   const hydrate = options.hydrateOverride ?? compilerHydrate;
   const tagName = kind === 'component' ? tagFromModuleId(file) : tagFromPageFile(file, kind);
   const className = `Generated${classNameFromTag(tagName) || 'Element'}`;
-  const baseClass = kind === 'layout' ? 'LithonoLayout' : 'LithonoPage';
+  const baseClass =
+    kind === 'component' ? 'LithonoElement' : kind === 'layout' ? 'LithonoLayout' : 'LithonoPage';
+  const thisProps = kind === 'component' ? collectThisProperties(body) : [];
 
   const helpers = collectLitHelpers(body);
   const needsNothing = helpers.core.has('nothing');
@@ -771,7 +779,7 @@ function compileHtmlInternal(source: string, options: CompileOptions): CompiledH
     ...(needsNoChange ? ['noChange'] : []),
     ...(needsRenderLight ? ['renderLight'] : []),
     ...[...directives].sort(),
-    kind === 'layout' ? 'LithonoLayout' : 'LithonoPage',
+    baseClass,
     'redefineCustomElement',
   ];
 
@@ -801,6 +809,24 @@ ${loaderKeys.map((key) => `    const ${key} = data[${JSON.stringify(key)}];`).jo
   const extraImports = [childImports, iconImports].filter(Boolean).join('\n');
   const childTagsLiteral = JSON.stringify(childTagList);
 
+  const componentStatics =
+    kind === 'component'
+      ? `  static root = 'light';\n${
+          thisProps.length > 0
+            ? `  static properties = {\n${thisProps
+                .map((prop) => {
+                  const attr = prop.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`);
+                  const def =
+                    attr !== prop
+                      ? `{ type: String, attribute: ${JSON.stringify(attr)} }`
+                      : '{ type: String }';
+                  return `    ${prop}: ${def},`;
+                })
+                .join('\n')}\n  };\n`
+            : ''
+        }`
+      : '';
+
   const preamble = `import { ${clientImports.join(', ')} } from 'lithono/client';
 ${extraImports ? `${extraImports}\n` : ''}
 export const tagName = ${JSON.stringify(tagName)};
@@ -813,7 +839,7 @@ export default class ${className} extends ${baseClass} {
   static hydrate = hydrate;
   static lithonoStyles = lithonoStyles;
   static lithonoChildTags = lithonoChildTags;
-
+${componentStatics}
   render() {
 ${kind === 'component' ? '' : scopePrelude}    return html\``;
 

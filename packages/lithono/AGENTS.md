@@ -16,12 +16,13 @@ Follow these conventions when building or modifying a Lithono application.
 ## 2. Small Trio Components (`src/components/`)
 
 - **Prefer small, focused components** (soft limit: **300 lines** per file). Split large views into child components.
-- **Use the HTML/CSS/TS trio** under `src/components/<tag>/`:
+- **Use the HTML/CSS/TS trio** under `src/components/<tag>/` or any nested folder like `src/components/forms/<tag>/` or `src/components/ui/<tag>/`:
   - `<tag>.html`: component markup (no outer `render()` boilerplate)
   - `<tag>.css`: component styles
   - `<tag>.ts`: optional behavior, properties, and state
-- Scaffold new components with `pnpm exec lithono generate <tag>`.
-- When a component only needs presentation with zero client JS, omit `<tag>.ts` and use an **HTML + CSS fragment** (`<tag>.html` + `<tag>.css`).
+- **Component tag names must be globally unique** across `src/components/**` (enforced by Vite, `lithono check`, and `lithono generate`).
+- Scaffold new components with `pnpm exec lithono generate <tag>` or `pnpm exec lithono generate <folder>/<tag>`.
+- When a component only needs presentation with zero client JS, omit `<tag>.ts` and use an **HTML + CSS Light-DOM component** (`<tag>.html` + `<tag>.css`) referencing attributes via `this.*` (e.g. `${this.label}`). Lithono auto-generates a Light-DOM `LithonoElement` with `static properties` and `static hydrate = false`.
 - **`.html` templates are Lit `` html`...` `` template literals** (without the outer `` html`...` `` wrapper):
   - Standard Lit helpers (`html`, `nothing`, `when`, `repeat`, `choose`, `join`, `keyed`, `classMap`, `styleMap`, `ifDefined`, `live`, `unsafeHTML`) are auto-imported whenever referenced inside `${...}`.
   - Write conditionals with `${when(cond, () => html`...`)}` or `${cond ? html`...` : nothing}` (never `${cond && html`...`}`, which renders `false`/`0` in Lit).

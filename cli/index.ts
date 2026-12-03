@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { writeEditorMetadata } from '../src/framework/editor/manifest.ts';
 import { loadLithonoConfig } from '../src/framework/config.ts';
 import { compileHtmlModule, isTrioHtml } from '../src/framework/compiler/html.ts';
+import { findComponentDirForTag, findDuplicateComponentTags } from '../src/framework/compiler/fragments.ts';
 import { listPageHtml } from '../src/framework/compiler/files.ts';
 import { globSync } from 'node:fs';
 import { parseJavaScript, parseModule } from '../src/framework/compiler/parser.ts';
@@ -27,6 +28,12 @@ if (command === 'check') {
     ),
   ];
   let failed = 0;
+  for (const duplicate of findDuplicateComponentTags(root)) {
+    failed += 1;
+    console.error(
+      `err src/components: duplicate custom element tag <${duplicate.tag}> in ${duplicate.dirs.join(', ')}`
+    );
+  }
   for (const rel of htmlFiles) {
     const file = path.join(root, rel);
     if (
@@ -85,7 +92,24 @@ if (command !== 'generate' || !args[1]) {
   process.exit(1);
 }
 
-const componentName = args[1];
+const rawInput = args[1];
+if (rawInput.includes('\\') || rawInput.startsWith('/') || rawInput.endsWith('/')) {
+  console.error(
+    'Component name must be a lowercase hyphenated custom element tag (e.g. listing-card or forms/input-field)'
+  );
+  process.exit(1);
+}
+const segments = rawInput.split('/');
+const folderSegments = segments.slice(0, -1);
+const componentName = segments.at(-1) ?? '';
+
+if (folderSegments.some((seg) => !/^[a-z0-9][a-z0-9-]*$/.test(seg))) {
+  console.error(
+    'Component name must be a lowercase hyphenated custom element tag (e.g. listing-card or forms/input-field), with lowercase alphanumeric subfolder names'
+  );
+  process.exit(1);
+}
+
 const config = await loadLithonoConfig(process.cwd());
 const prefix = config.prefix ? `${config.prefix}-` : '';
 
@@ -96,7 +120,26 @@ if (prefix && !tag.startsWith(prefix)) {
 
 if (!/^[a-z][a-z0-9]*-[a-z0-9-]*$/.test(tag)) {
   console.error(
-    'Component name must be a lowercase hyphenated custom element tag (e.g. listing-card), with no path separators'
+    'Component name must be a lowercase hyphenated custom element tag (e.g. listing-card or forms/input-field)'
+  );
+  process.exit(1);
+}
+
+const root = process.cwd();
+const outDir = path.resolve(root, 'src/components', ...folderSegments, tag);
+const componentsRoot = path.resolve(root, 'src/components');
+if (!outDir.startsWith(`${componentsRoot}${path.sep}`)) {
+  console.error(
+    'Component name must be a lowercase hyphenated custom element tag (e.g. listing-card or forms/input-field)'
+  );
+  process.exit(1);
+}
+
+const existingDir = findComponentDirForTag(root, tag);
+if (existingDir && path.resolve(existingDir) !== outDir) {
+  const existingRel = path.relative(root, existingDir).replaceAll('\\', '/');
+  console.error(
+    `Component <${tag}> already exists at ${existingRel}/. Custom element tag names must be globally unique across src/components/.`
   );
   process.exit(1);
 }
@@ -114,7 +157,6 @@ function writeFromTemplate(templateFile: string, dest: string) {
   fs.writeFileSync(dest, template);
 }
 
-const outDir = path.resolve(process.cwd(), 'src/components', tag);
 if (!fs.existsSync(outDir)) {
   fs.mkdirSync(outDir, { recursive: true });
 }
@@ -122,6 +164,7 @@ if (!fs.existsSync(outDir)) {
 writeFromTemplate('component.ts', path.join(outDir, `${tag}.ts`));
 writeFromTemplate('component.html', path.join(outDir, `${tag}.html`));
 writeFromTemplate('component.css', path.join(outDir, `${tag}.css`));
-writeEditorMetadata(process.cwd());
+writeEditorMetadata(root);
 
-console.log(`Generated <${tag}> at src/components/${tag}/`);
+const relOut = path.relative(root, outDir).replaceAll('\\', '/');
+console.log(`Generated <${tag}> at ${relOut}/`);
