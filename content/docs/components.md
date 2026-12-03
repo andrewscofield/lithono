@@ -44,9 +44,17 @@ export default class StockCounter extends LithonoElement {
 <button type="button" @click="${this.increment}">Add one</button>
 ```
 
-The compiler attaches the sibling template and can register the class from its filename. If you add `@customElement`, its tag must match the filename-derived tag. The CLI can generate a trio with `pnpm exec lithono generate stock-counter`.
+The compiler attaches the sibling template and can register the class from its filename. If you add `@customElement`, its tag must match the filename-derived tag. The CLI can generate a trio with `pnpm exec lithono generate stock-counter` (or into a subfolder with `pnpm exec lithono generate forms/input-field` — tag names must remain globally unique across `src/components/**`).
 
 Local state here is a preview, not durable inventory. A real receipt still requires a server action.
+
+### Choosing your component shape
+
+Every component under `src/components/**/<tag>/` is a real web component, and you can pick whichever file layout fits best:
+
+- **Full trio (`.ts` + `.html` + `.css`):** Separates markup from logic, auto-imports Lit helpers (`when`, `repeat`, etc.), and supports `<lithono-icon>`.
+- **Single-file `.ts` (+ optional `.css`):** Omit `<tag>.html` and write a normal Lit ``render() { return html`...`; }`` method directly in `.ts`. Lithono leaves your `render()` untouched while still registering the tag from the filename and collecting any adjacent `.css` file.
+- **HTML + CSS only (no `.ts`):** Omit `<tag>.ts` and read attributes with `${this.label}` in `<tag>.html`. Lithono auto-generates a Light-DOM `LithonoElement` with `static hydrate = false` so it renders on the server with zero client JS.
 
 ```lithono-visual zoom="blueprint" focus="component" compact
 ```
