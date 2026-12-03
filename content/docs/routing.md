@@ -33,6 +33,9 @@ The dynamic value is available as `params.slug` in the loader and template scope
 
 This is a complete minimal `layout.html`. Layouts compose from parent to child. The slot marks the page outlet managed by Lithono; `${children}` is also available in a layout template. The main target is focusable for route transitions. Do not independently replace the outlet's contents from a custom element or third-party library.
 
+```lithono-visual zoom="blueprint" focus="layout" compact
+```
+
 A layout loader owns its own projection. A page loader owns its page projection. Put shared identity or navigation data in the appropriate parent rather than duplicating it across every page.
 
 ## Use real links

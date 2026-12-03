@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build, createBuilder } from 'vite';
+import { CustomElementRegistry } from '@lit-labs/ssr-dom-shim';
 import { lithono, lithonoViteConfig } from '../src/framework/vite.ts';
 import { applyAdapter, cloudflare, edge, node, vercel } from '../src/framework/adapters/index.ts';
 import { discoverRoutes } from '../src/framework/server/routes.ts';
@@ -135,6 +136,9 @@ test('cloudflare, vercel, and edge adapters bundle a node-free WinterTC SSR serv
       const serverCode = readFileSync(serverBundlePath, 'utf8');
       assert.doesNotMatch(serverCode, /\bfrom\s+['"]node:(?:fs|path|vm|stream|async_hooks)['"]/);
 
+      // Each adapter bundle runs in its own isolated runtime; reset the shared
+      // process-level custom element registry between sequential bundle imports.
+      (globalThis as { customElements?: CustomElementRegistry }).customElements = new CustomElementRegistry();
       const mod = await import(`${pathToFileURL(serverBundlePath).href}?t=${Date.now()}-${adapterName}`);
       const app = mod.default as { fetch: (req: Request) => Promise<Response> };
       const staticRes = await app.fetch(new Request('http://edge.test/'));

@@ -9,11 +9,18 @@
     "vscode": "^1.80.0"
   },
   "categories": ["Programming Languages"],
-  "activationEvents": ["onLanguage:typescript", "onLanguage:javascript"],
+  "activationEvents": ["onLanguage:typescript", "onLanguage:javascript", "onLanguage:html"],
   "main": "./extension.cjs",
   "contributes": {
     "commands": [
       { "command": "lithono.configureRouteTabLabels", "title": "Lithono: Configure Route Tab Labels" }
+    ],
+    "grammars": [
+      {
+        "scopeName": "lithono.html.expression.injection",
+        "path": "./syntaxes/lithono-html-expr.tmLanguage.json",
+        "injectTo": ["text.html.basic", "text.html.derivative"]
+      }
     ],
     "languages": []
   }

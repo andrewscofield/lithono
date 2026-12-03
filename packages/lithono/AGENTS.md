@@ -22,6 +22,12 @@ Follow these conventions when building or modifying a Lithono application.
   - `<tag>.ts`: optional behavior, properties, and state
 - Scaffold new components with `pnpm exec lithono generate <tag>`.
 - When a component only needs presentation with zero client JS, omit `<tag>.ts` and use an **HTML + CSS fragment** (`<tag>.html` + `<tag>.css`).
+- **`.html` templates are Lit `` html`...` `` template literals** (without the outer `` html`...` `` wrapper):
+  - Standard Lit helpers (`html`, `nothing`, `when`, `repeat`, `choose`, `join`, `keyed`, `classMap`, `styleMap`, `ifDefined`, `live`, `unsafeHTML`) are auto-imported whenever referenced inside `${...}`.
+  - Write conditionals with `${when(cond, () => html`...`)}` or `${cond ? html`...` : nothing}` (never `${cond && html`...`}`, which renders `false`/`0` in Lit).
+  - Write loops with `${items.map((item) => html`...`)}` or `${repeat(items, (item) => item.id, (item) => html`...`)}`.
+  - Do not use deprecated `<lithono-if>` / `<lithono-each>` tags in new code.
+  - In component `.html` files, reference class fields and handlers via `this.` (e.g. `${this.count}`, `@click="${this.increment}"`). In `page.html` / `layout.html`, prefer explicit `${data.*}`, `${params.*}`, and `${actions.*}`.
 
 ## 3. Light DOM & Base Classes
 
@@ -50,14 +56,11 @@ Follow these conventions when building or modifying a Lithono application.
   ```
 - **Never paste raw `<svg><path .../></svg>` into `src/pages/` or `src/components/` HTML templates.** `<lithono-icon>` compiles to a shared `virtual:lithono-icon/<name>` module so each icon's SVG is bundled once regardless of how many places use it.
 - Always include the closing `</lithono-icon>` tag.
-- `name` must be static. For conditional icons, wrap static `<lithono-icon>` tags in `<lithono-if>`:
+- `name` must be static. For conditional icons, use a Lit conditional expression around static `<lithono-icon>` tags:
   ```html
-  <lithono-if when="${running}">
-    <lithono-icon name="stop"></lithono-icon>
-  </lithono-if>
-  <lithono-if when="${!running}">
-    <lithono-icon name="play"></lithono-icon>
-  </lithono-if>
+  ${running
+    ? html`<lithono-icon name="stop"></lithono-icon>`
+    : html`<lithono-icon name="play"></lithono-icon>`}
   ```
 
 ## 6. Clean Code & Formatting

@@ -14,9 +14,9 @@ For a strictly typechecked Node consumer, see [the verified provider declaration
 
 | Option | Default / contract |
 | --- | --- |
-| `auth` | Required Better Auth `Auth` instance |
+| `auth` | Required Better Auth `Auth` instance, or a per-request `(c: Context) => Auth \| Promise<Auth>` factory for edge/D1 bindings |
 | `basePath` | `/api/auth`; registers that exact path and its wildcard |
-| `migrate` | `false`; when true, runs Better Auth migrations in the plugin's startup `ready()` hook |
+| `migrate` | `false`; when true, runs Better Auth migrations in the plugin's startup `ready()` hook (requires a static `auth` instance) |
 
 Configure Better Auth's own base path/base URL consistently with the plugin; changing this mount does not rewrite the provider's configuration. Migrations are a startup choice, not an implicit feature of every request.
 
@@ -63,8 +63,11 @@ The helper methods accept the current `RequestContext` so they can forward reque
 | Method | Input / result |
 | --- | --- |
 | `ctx.auth.signInEmail(ctx, input)` | `{ email, password, rememberMe? }`; `Promise<unknown>` |
-| `ctx.auth.signUpEmail(ctx, input)` | `{ email, password, name }`; `Promise<unknown>` |
+| `ctx.auth.signUpEmail(ctx, input)` | `{ email, password, name, ... }`; `Promise<unknown>` (keep action schemas strict so extra fields are explicitly allowed) |
 | `ctx.auth.signOut(ctx)` | No body argument; `Promise<unknown>` |
+| `ctx.auth.api` | Underlying Better Auth `auth.api` object for plugin/provider methods |
+
+Use `safeRedirectPath(url.searchParams.get('next'), '/account')` (exported from `lithono` and `lithono/auth`) to validate return paths as safe local paths before calling `redirect()`.
 
 Better Auth `APIError` failures become `HttpError` with the provider's status/message. Other errors propagate. Helpers copy Set-Cookie headers, unwrap the provider's response, and do not update the already-collected `ctx.user`/`ctx.session` locals in place. After login/logout, redirect to establish a fresh request and identity snapshot.
 

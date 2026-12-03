@@ -40,13 +40,16 @@ export default class StockCounter extends LithonoElement {
 ```
 
 ```html title="src/components/stock-counter/stock-counter.html"
-<p>Delivery preview: ${quantity} copies</p>
-<button type="button" @click="${increment}">Add one</button>
+<p>Delivery preview: ${this.quantity} copies</p>
+<button type="button" @click="${this.increment}">Add one</button>
 ```
 
 The compiler attaches the sibling template and can register the class from its filename. If you add `@customElement`, its tag must match the filename-derived tag. The CLI can generate a trio with `pnpm exec lithono generate stock-counter`.
 
 Local state here is a preview, not durable inventory. A real receipt still requires a server action.
+
+```lithono-visual zoom="blueprint" focus="component" compact
+```
 
 ## Bind properties and attributes deliberately
 
@@ -133,7 +136,7 @@ At compile time, `<lithono-icon name="search">` compiles to a shared `virtual:li
 - `size` sets both `width` and `height` unless `width` or `height` is passed explicitly.
 - `color` injects `color: ...` on the `<svg>`, and icons without an explicit `fill` or `stroke` default to `fill="currentColor"`.
 - Decorative icons default to `aria-hidden="true"` unless `aria-label`, `aria-labelledby`, or `role="img"` is provided.
-- Always include the closing `</lithono-icon>` tag, and wrap conditional icons in `<lithono-if>` around static `name="..."` tags.
+- Always include the closing `</lithono-icon>` tag, and use standard Lit expressions like `${running ? html`<lithono-icon name="stop"></lithono-icon>` : html`<lithono-icon name="play"></lithono-icon>`}` for conditional icons.
 
 See [rendering](/docs/rendering), [reactive controllers](/docs/reference-controllers), [configuration](/docs/reference-config), and [styling](/docs/styling) for the related boundaries.
 

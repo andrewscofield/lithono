@@ -1,0 +1,40 @@
+<div class="lvg-files">
+  ${this.files.map(
+    (file) => html`
+      <div
+        class="${classMap({
+          'lvg-file': true,
+          [`lvg-file--${file.layer}`]: true,
+          'is-off': !this.isLayerOn(file.layer),
+          'is-linked': this.isFileHighlighted(file),
+        })}"
+      >
+        <div class="lvg-file-head">
+          <span class="lvg-chip lvg-chip--${file.layer}">${this.layerTitle(file.layer)}</span>
+          ${when(this.zoom !== 'blocks', () => html`<span class="lvg-file-name">${file.name}</span>`)}
+        </div>
+        ${when(
+          this.zoom === 'blocks',
+          () => html`
+            <div class="lvg-blobs">
+              <span class="lvg-blob lvg-blob--lg"></span>
+              <span class="lvg-blob lvg-blob--sm"></span>
+            </div>
+          `
+        )}
+        ${when(this.zoom === 'blueprint', () => html`<p class="lvg-file-role">${file.shortRole}</p>`)}
+        ${when(
+          this.zoom === 'code',
+          () => html`
+            <pre class="lvg-code"><code>${file.lines.map(
+              (line) => html`<span class="${classMap({
+                'lvg-line': true,
+                'is-linked': Boolean(this.activeConnection && line.connection === this.activeConnection),
+              })}">${line.text}${when(Boolean(line.note), () => html` <span class="lvg-line-note">${line.note}</span>`)}</span>`
+            )}</code></pre>
+          `
+        )}
+      </div>
+    `
+  )}
+</div>

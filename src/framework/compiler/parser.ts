@@ -64,10 +64,18 @@ export function interpolations(source: string, file = 'template.html'): Interpol
       ts.ScriptKind.TS
     );
     const statement = ast.statements[0];
-    const init =
+    let init =
       statement && ts.isVariableStatement(statement)
         ? statement.declarationList.declarations[0]?.initializer
         : undefined;
+    while (init && !ts.isTemplateExpression(init)) {
+      if (ts.isTaggedTemplateExpression(init)) init = init.tag;
+      else if (ts.isBinaryExpression(init)) init = init.left;
+      else if (ts.isCallExpression(init)) init = init.expression;
+      else if (ts.isPropertyAccessExpression(init)) init = init.expression;
+      else if (ts.isElementAccessExpression(init)) init = init.expression;
+      else break;
+    }
     const span = init && ts.isTemplateExpression(init) ? init.templateSpans[0] : undefined;
     const close = span ? span.literal.getStart(ast) - prefix.length + i : -1;
     if (!span || close < i + 2 || source[close] !== '}') {

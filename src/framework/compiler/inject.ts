@@ -74,9 +74,11 @@ export function injectComponentTrioResult(
         preamble.push(line);
     }
   }
+  let fragmentStyles: string[] = [];
   if (hasHtml && className) {
     const compiled = compileComponentRender(htmlFile, readFileSync(htmlFile, 'utf8'));
     compiled.imports.forEach(addImport);
+    fragmentStyles = compiled.fragmentStyles;
     footer.push(`${className}.prototype.render = ${compiled.renderMethod};`);
     mappedFooter.push(
       joinText(
@@ -88,9 +90,10 @@ export function injectComponentTrioResult(
     if (compiled.childTags.length)
       footer.push(`${className}.lithonoChildTags = ${JSON.stringify(compiled.childTags)};`);
   }
-  if (hasCss && className) {
-    const href = cssPublicPath(file);
-    if (href) footer.push(`${className}.lithonoStyles = [${JSON.stringify(href)}];`);
+  if ((hasCss || fragmentStyles.length > 0) && className) {
+    const href = hasCss ? cssPublicPath(file) : undefined;
+    const styles = [...new Set([...(href ? [href] : []), ...fragmentStyles])];
+    if (styles.length) footer.push(`${className}.lithonoStyles = ${JSON.stringify(styles)};`);
   }
   if (!analysis.hasCustomElement && className && analysis.classNode && expectedTag.includes('-')) {
     addImport(`import { defineFromFilename } from 'lithono/client';`);

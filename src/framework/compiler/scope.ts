@@ -2,6 +2,21 @@ import ts from 'typescript-parser';
 import { interpolations, maskExpressions, parseModule } from './parser.ts';
 import { parseFragment } from 'parse5';
 
+export const LIT_DIRECTIVE_MODULES: Record<string, string> = {
+  when: 'lit/directives/when.js',
+  repeat: 'lit/directives/repeat.js',
+  choose: 'lit/directives/choose.js',
+  join: 'lit/directives/join.js',
+  keyed: 'lit/directives/keyed.js',
+  classMap: 'lit/directives/class-map.js',
+  styleMap: 'lit/directives/style-map.js',
+  ifDefined: 'lit/directives/if-defined.js',
+  live: 'lit/directives/live.js',
+  unsafeHTML: 'lit/directives/unsafe-html.js',
+};
+
+const LIT_CORE_HELPERS = new Set(['nothing', 'noChange', 'renderLight']);
+
 const GLOBALS = new Set([
   'undefined',
   'NaN',
@@ -59,7 +74,11 @@ export function extractExpressions(source: string): string[] {
 }
 
 /** A two-pass lexical scope tree: declarations are visible regardless of source order. */
-export function freeIdents(expr: string): string[] {
+function analyzeExpressionIdents(expr: string): {
+  free: Set<string>;
+  calledDirectives: Set<string>;
+  coreHelpers: Set<string>;
+} {
   const ast = parseModule(`const __expression = (${expr}\n);`, 'expression.ts');
   interface Scope {
     parent?: Scope;
@@ -122,7 +141,9 @@ export function freeIdents(expr: string): string[] {
   const expression = (ast.statements[0] as ts.VariableStatement).declarationList.declarations[0]!
     .initializer!;
   build(expression, root);
-  const found = new Set<string>();
+  const free = new Set<string>();
+  const calledDirectives = new Set<string>();
+  const coreHelpers = new Set<string>();
   function visit(node: ts.Node): void {
     if (ts.isTypeNode(node)) return;
     if (ts.isIdentifier(node) && !declarationIds.has(node)) {
@@ -141,16 +162,47 @@ export function freeIdents(expr: string): string[] {
         ts.isLabeledStatement(p) ||
         ts.isBreakStatement(p) ||
         ts.isContinueStatement(p);
-      if (!property && !GLOBALS.has(node.text)) {
+      if (!property) {
         let scope: Scope | undefined = scopes.get(node);
         while (scope && !scope.names.has(node.text)) scope = scope.parent;
-        if (!scope) found.add(node.text);
+        if (!scope) {
+          if (LIT_CORE_HELPERS.has(node.text)) {
+            coreHelpers.add(node.text);
+          }
+          const isDirectiveCall =
+            ts.isCallExpression(p) &&
+            p.expression === node &&
+            Object.hasOwn(LIT_DIRECTIVE_MODULES, node.text);
+          if (isDirectiveCall) {
+            calledDirectives.add(node.text);
+          } else if (!GLOBALS.has(node.text)) {
+            free.add(node.text);
+          }
+        }
       }
     }
     ts.forEachChild(node, visit);
   }
   visit(expression);
-  return [...found];
+  return { free, calledDirectives, coreHelpers };
+}
+
+export function freeIdents(expr: string): string[] {
+  return [...analyzeExpressionIdents(expr).free];
+}
+
+export function collectLitHelpers(source: string): {
+  directives: string[];
+  core: Set<string>;
+} {
+  const directives = new Set<string>();
+  const core = new Set<string>();
+  for (const expr of extractExpressions(source)) {
+    const { calledDirectives, coreHelpers } = analyzeExpressionIdents(expr);
+    for (const d of calledDirectives) directives.add(d);
+    for (const c of coreHelpers) core.add(c);
+  }
+  return { directives: [...directives].sort(), core };
 }
 
 export function collectLoaderKeys(
@@ -160,9 +212,12 @@ export function collectLoaderKeys(
 ): string[] {
   const keys = new Set<string>();
   const skip = new Set(loopVars);
-  for (const expr of [...extractExpressions(source), ...extraExprs])
-    for (const name of freeIdents(expr))
-      if (!PAGE_SCOPE.has(name) && !skip.has(name)) keys.add(name);
+  for (const expr of [...extractExpressions(source), ...extraExprs]) {
+    const { free, calledDirectives } = analyzeExpressionIdents(expr);
+    for (const name of free) {
+      if (!PAGE_SCOPE.has(name) && !skip.has(name) && !calledDirectives.has(name)) keys.add(name);
+    }
+  }
   return [...keys].sort();
 }
 

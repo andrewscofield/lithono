@@ -42,12 +42,23 @@ export function jsonForScript(value: unknown): string {
   return JSON.stringify(value).replaceAll('<', '\\u003c');
 }
 
+/** CSS for an inline `<style>` tag: neutralize `</style` so raw-text HTML parsing cannot break out. */
+export function cssForStyleTag(css: string): string {
+  return css.replace(/<\/(style)/gi, '<\\/$1');
+}
+
+function isWithinRoot(target: string, root: string): boolean {
+  const normRoot = root.replaceAll('\\', '/').replace(/\/+$/, '');
+  const normTarget = target.replaceAll('\\', '/');
+  return normTarget === normRoot || normTarget.startsWith(`${normRoot}/`);
+}
+
 const CSS_IMPORT = /@import\s+(?:url\(\s*)?['"]([^'"]+)['"]\s*\)?\s*;/g;
 
 /** Inline relative `@import`s so a `<style>` tag does not depend on the CSS file URL. */
 function readCssFile(file: string, seen: Set<string>, io: { fs: NodeFs; path: NodePath }, cwd: string): string {
   const abs = io.path.resolve(file);
-  if (seen.has(abs) || !io.fs.existsSync(abs)) return '';
+  if (!isWithinRoot(abs, cwd) || seen.has(abs) || !io.fs.existsSync(abs)) return '';
   seen.add(abs);
   const text = io.fs.readFileSync(abs, 'utf8');
   return text.replace(CSS_IMPORT, (original, spec: string) => {
@@ -55,6 +66,7 @@ function readCssFile(file: string, seen: Set<string>, io: { fs: NodeFs; path: No
     const target = spec.startsWith('/')
       ? io.path.resolve(cwd, spec.replace(/^\//, ''))
       : io.path.resolve(io.path.dirname(abs), spec);
+    if (!isWithinRoot(target, cwd)) return original;
     return readCssFile(target, seen, io, cwd);
   });
 }

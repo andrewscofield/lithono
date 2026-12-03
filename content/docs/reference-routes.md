@@ -32,7 +32,7 @@ export function meta({ data }: { data: ReturnType<typeof loader> }): PageMeta {
 }
 ```
 
-Use `${data.search}` in `page.html`. The shorthand remains supported, but new documentation uses explicit `data.*`. This convention does not add semantic TypeScript checking to HTML expressions.
+Use `${data.search}` in `page.html`. Implicit bare shorthand (`${search}`) is deprecated and flagged as a soft warning by `lithono check`; new templates should always use explicit `data.*`. This convention does not add semantic TypeScript checking to HTML expressions.
 
 ## LayoutModule and loader ordering
 

@@ -1,11 +1,22 @@
 import type { EnvironmentOptions, Plugin, UserConfig } from 'vite';
 
+export interface CloudflareDevProxyOptions {
+  /** Path to wrangler config file (e.g. 'wrangler.local.jsonc'). */
+  configPath?: string;
+  /** Environment name from wrangler config. */
+  environment?: string;
+  /** Local persistence path or boolean. */
+  persist?: boolean | { path: string };
+}
+
 export interface LithonoAdapter {
   name: string;
   bundleServer?: boolean;
   defaultEntry?: string;
   vitePlugins?: Plugin[];
   ssrResolve?: EnvironmentOptions['resolve'];
+  /** Optional Cloudflare Wrangler local dev proxy configuration (`vite dev`). */
+  devProxy?: boolean | CloudflareDevProxyOptions;
   apply?(config: UserConfig): UserConfig;
 }
 
@@ -16,6 +27,8 @@ export interface CloudflareAdapterOptions {
   name?: string;
   /** Compatibility date for generated wrangler.json (default: '2026-01-01') */
   compatibilityDate?: string;
+  /** Enable Wrangler getPlatformProxy() in `vite dev` for D1/KV/Queue bindings (default: true when wrangler is installed). */
+  devProxy?: boolean | CloudflareDevProxyOptions;
 }
 
 export interface VercelAdapterOptions {
@@ -59,6 +72,7 @@ export function cloudflare(options: CloudflareAdapterOptions = {}): LithonoAdapt
     bundleServer: true,
     defaultEntry: 'src/index.ts',
     ssrResolve: EDGE_SSR_RESOLVE,
+    devProxy: options.devProxy ?? true,
     vitePlugins: emitWrangler
       ? [
           {
@@ -80,6 +94,7 @@ export function cloudflare(options: CloudflareAdapterOptions = {}): LithonoAdapt
                 name: workerName,
                 main: './server/index.js',
                 compatibility_date: compatibilityDate,
+                compatibility_flags: ['nodejs_als'],
                 assets: {
                   directory: './client',
                   binding: 'ASSETS',

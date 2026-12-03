@@ -72,6 +72,15 @@ function actionNameFromForm(form: HTMLFormElement, submitter?: HTMLElement | nul
   }
 }
 
+function isValidHtmlPattern(pattern: string): boolean {
+  try {
+    new RegExp(pattern, 'v');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function stampConstraints(input: HTMLInputElement, constraints: FieldConstraints): void {
   const controlType = constraints.type;
   if (input instanceof HTMLInputElement && controlType && controlType !== 'select' && controlType !== 'radio' && !input.getAttribute('type')) {
@@ -85,7 +94,9 @@ function stampConstraints(input: HTMLInputElement, constraints: FieldConstraints
   if (constraints.max != null && input.max === '') input.max = String(constraints.max);
   if (constraints.minLength != null && input.minLength < 0) input.minLength = constraints.minLength;
   if (constraints.maxLength != null && input.maxLength < 0) input.maxLength = constraints.maxLength;
-  if (constraints.pattern && !input.pattern) input.pattern = constraints.pattern;
+  if (constraints.pattern && !input.pattern && input.type !== 'email' && isValidHtmlPattern(constraints.pattern)) {
+    input.pattern = constraints.pattern;
+  }
   if (constraints.step != null && !input.step) input.step = String(constraints.step);
   if (constraints.enum?.length) input.setAttribute('data-enum', constraints.enum.join(','));
   if (constraints.description && !input.hasAttribute('toolparamdescription')) {

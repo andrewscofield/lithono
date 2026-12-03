@@ -7,6 +7,9 @@ export function isRouterActive(): boolean { return navigateRoute !== undefined; 
 /** Same-origin route transitions share the shell; external destinations use the browser. */
 export async function navigate(href: string, options: { replace?: boolean; popstate?: boolean } = {}): Promise<void> {
   const url = new URL(href, window.location.href ?? window.location.origin);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`Lithono: navigate() blocked unsafe protocol "${url.protocol}"`);
+  }
   if (url.origin !== window.location.origin || !navigateRoute) {
     window.location[options.replace ? 'replace' : 'assign'](url.href);
     return;
@@ -105,7 +108,11 @@ export function startRouter(enhance: () => void): void {
         if (position) requestAnimationFrame(() => { if (request === generation) window.scrollTo(...position); });
       }
       if (!options.popstate && !samePage) {
-        const target = url.hash ? document.getElementById(decodeURIComponent(url.hash.slice(1))) : document.getElementById('main-content');
+        let hashId = '';
+        if (url.hash) {
+          try { hashId = decodeURIComponent(url.hash.slice(1)); } catch { hashId = url.hash.slice(1); }
+        }
+        const target = hashId ? document.getElementById(hashId) : document.getElementById('main-content');
         target?.focus({ preventScroll: true });
         if (url.hash) target?.scrollIntoView();
         else window.scrollTo(0, 0);

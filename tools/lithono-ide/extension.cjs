@@ -114,6 +114,7 @@ function activate(context) {
   const selector = [
     { language: 'typescript', scheme: 'file' },
     { language: 'javascript', scheme: 'file' },
+    { language: 'html', scheme: 'file' },
   ];
 
   context.subscriptions.push(

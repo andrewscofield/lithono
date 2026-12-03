@@ -6,6 +6,9 @@ section: Get started
 
 A generated application is its own project. Its `src/framework` directory is not required: consumers import the installed `lithono` package.
 
+```lithono-visual zoom="blocks" focus="all" compact
+```
+
 ## Application files
 
 ```text

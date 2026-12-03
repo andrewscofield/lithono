@@ -1,8 +1,8 @@
 import type { Auth } from 'better-auth';
 import { APIError } from 'better-auth';
-import { getMigrations } from 'better-auth/db/migration';
 import type { Context, Hono } from 'hono';
-import { HttpError, redirect } from '../define.ts';
+import { HttpError, redirect, safeRedirectPath } from '../define.ts';
+export { safeRedirectPath };
 import { wantsJson } from '../server/actions.ts';
 import type { LithonoPlugin, RequestContext } from '../types.ts';
 
@@ -26,9 +26,12 @@ export interface LithonoAuthApi {
   ): Promise<unknown>;
   signUpEmail(
     ctx: RequestContext,
-    input: { email: string; password: string; name: string }
+    input: { email: string; password: string; name: string; [key: string]: unknown }
   ): Promise<unknown>;
   signOut(ctx: RequestContext): Promise<unknown>;
+  /** Underlying Better Auth API for plugin/provider methods (e.g. admin, password reset). */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly api: Auth<any>['api'];
 }
 
 declare module 'lithono' {
@@ -39,9 +42,15 @@ declare module 'lithono' {
   }
 }
 
-export interface AuthPluginOptions {
+export type AuthProvider =
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  auth: Auth<any>;
+  | Auth<any>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  | ((c: Context) => Auth<any> | Promise<Auth<any>>);
+
+export interface AuthPluginOptions {
+  /** Static Better Auth instance, or a per-request factory for edge/D1 bindings. */
+  auth: AuthProvider;
   basePath?: string;
   migrate?: boolean;
 }
@@ -80,8 +89,10 @@ function rethrowAuth(error: unknown): never {
   throw error;
 }
 
-function createAuthApi(auth: AuthPluginOptions['auth']): LithonoAuthApi {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function createAuthApi(auth: Auth<any>): LithonoAuthApi {
   return {
+    api: auth.api,
     async signInEmail(ctx, input) {
       try {
         const result = await auth.api.signInEmail({
@@ -134,26 +145,49 @@ export function requireUser(
 }
 
 export function authPlugin(options: AuthPluginOptions): LithonoPlugin {
-  const { auth, basePath = '/api/auth', migrate = false } = options;
-  const helpers = createAuthApi(auth);
+  const { auth: authProvider, basePath = '/api/auth', migrate = false } = options;
+  const staticAuth = typeof authProvider === 'function' ? undefined : authProvider;
+  const staticHelpers = staticAuth ? createAuthApi(staticAuth) : undefined;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const requestCache = new WeakMap<Request, Promise<Auth<any>>>();
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function resolveAuth(c: Context): Promise<Auth<any>> | Auth<any> {
+    if (staticAuth) return staticAuth;
+    const cached = requestCache.get(c.req.raw);
+    if (cached) return cached;
+    const pending = Promise.resolve(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (authProvider as (ctx: Context) => Auth<any> | Promise<Auth<any>>)(c)
+    );
+    requestCache.set(c.req.raw, pending);
+    return pending;
+  }
 
   return {
     name: 'lithono-auth',
     async ready() {
       if (!migrate) return;
-      const { runMigrations } = await getMigrations(auth.options);
+      if (!staticAuth) {
+        throw new Error(
+          'Lithono: authPlugin({ migrate: true }) requires a static auth instance; run migrations externally (e.g. wrangler d1 migrations apply) for per-request auth factories.'
+        );
+      }
+      const { getMigrations } = await import('better-auth/db/migration');
+      const { runMigrations } = await getMigrations(staticAuth.options);
       await runMigrations();
     },
     configure(app: Hono) {
-      app.all(basePath, (c) => auth.handler(c.req.raw));
-      app.all(`${basePath}/*`, (c) => auth.handler(c.req.raw));
+      app.all(basePath, async (c) => (await resolveAuth(c)).handler(c.req.raw));
+      app.all(`${basePath}/*`, async (c) => (await resolveAuth(c)).handler(c.req.raw));
     },
     async locals(c) {
+      const auth = await resolveAuth(c);
       const session = await auth.api.getSession({ headers: c.req.raw.headers });
       return {
         user: (session?.user as LithonoUser | undefined) ?? null,
         session: (session?.session as LithonoSession | undefined) ?? null,
-        auth: helpers,
+        auth: staticHelpers ?? createAuthApi(auth),
       };
     },
   };

@@ -1,10 +1,40 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import MagicString from 'magic-string';
 import { parseFragment } from 'parse5';
 import type { DefaultTreeAdapterMap } from 'parse5';
 
 type ChildNode = DefaultTreeAdapterMap['childNode'];
 type Element = DefaultTreeAdapterMap['element'];
+
+const DISALLOWED_SVG_TAGS = new Set(['script', 'foreignobject', 'iframe', 'object', 'embed']);
+const UNSAFE_HREF_RE = /^\s*(?:javascript|vbscript|data\s*:\s*text\/html):?/i;
+
+function sanitizeSvgDescendants(nodes: ChildNode[], ms: MagicString): void {
+  for (const node of nodes) {
+    if (!isElement(node)) continue;
+    const loc = node.sourceCodeLocation;
+    if (DISALLOWED_SVG_TAGS.has(node.nodeName.toLowerCase())) {
+      if (loc) ms.overwrite(loc.startOffset, loc.endOffset, '');
+      continue;
+    }
+    if (loc?.attrs) {
+      for (const attr of node.attrs) {
+        const lower = attr.name.toLowerCase();
+        const unsafeAttr =
+          lower.startsWith('on') ||
+          ((lower === 'href' || lower === 'xlink:href') && UNSAFE_HREF_RE.test(attr.value));
+        if (unsafeAttr) {
+          const attrLoc = loc.attrs[attr.name] ?? loc.attrs[lower];
+          if (attrLoc) ms.overwrite(attrLoc.startOffset, attrLoc.endOffset, '');
+        }
+      }
+    }
+    if (node.childNodes?.length) {
+      sanitizeSvgDescendants(node.childNodes, ms);
+    }
+  }
+}
 
 export const ICON_VIRTUAL_PREFIX = 'virtual:lithono-icon/';
 export const RESOLVED_ICON_PREFIX = '\0lithono-icon:';
@@ -49,7 +79,7 @@ export function validateIconName(name: string): void {
   }
   if (trimmed.includes('${')) {
     throw new Error(
-      'Lithono: <lithono-icon name> must be a static icon name, not a dynamic expression. Wrap static <lithono-icon> tags in <lithono-if> for conditional icons.'
+      'Lithono: <lithono-icon name> must be a static icon name, not a dynamic expression. Use a conditional Lit template expression around static <lithono-icon> tags instead.'
     );
   }
   if (trimmed.includes('..') || !ICON_NAME_RE.test(trimmed)) {
@@ -85,7 +115,9 @@ export function compileIconModule(svgSource: string, name: string): string {
     throw new Error(`Lithono: icon "${name}" does not contain a valid <svg> root element`);
   }
 
-  const inner = cleaned.slice(loc.startTag.endOffset, loc.endTag.startOffset).trim();
+  const ms = new MagicString(cleaned);
+  sanitizeSvgDescendants(svgEl.childNodes, ms);
+  const inner = ms.slice(loc.startTag.endOffset, loc.endTag.startOffset).trim();
   const escapedInner = escapeTemplateBody(inner);
 
   const sourceValues = new Map<string, string>();
@@ -120,7 +152,8 @@ const body = svg\`${escapedInner}\`;
 
 export default function icon(props = {}) {
   const cls = [${litOrUndef('class')}, 'lithono-icon', props.class].filter(Boolean).join(' ');
-  const colorStyle = props.color ? \`color: \${props.color};\` : '';
+  const safeColor = typeof props.color === 'string' && !/[;{}\\r\\n\\\\]/.test(props.color) ? props.color.trim() : '';
+  const colorStyle = safeColor ? \`color: \${safeColor};\` : '';
   const style = [colorStyle, ${litOrUndef('style')}, props.style].filter(Boolean).join(' ') || undefined;
   const ariaLabel = props.ariaLabel ?? ${litOrUndef('aria-label')};
   const ariaLabelledby = props.ariaLabelledby ?? ${litOrUndef('aria-labelledby')};

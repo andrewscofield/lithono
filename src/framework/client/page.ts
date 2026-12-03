@@ -88,7 +88,7 @@ export class LithonoPage extends Lithono(LitElement) {
     const bound = bindStateActions(descriptors, this.pageUrl.href, this.failure);
     return new Proxy(bound, {
       get(target, prop, receiver) {
-        if (typeof prop === 'string' && prop !== 'then' && !(prop in target)) {
+        if (typeof prop === 'string' && prop !== 'then' && !Object.hasOwn(target, prop)) {
           const known = Object.keys(target).join(', ') || '(none)';
           throw new Error(`Lithono: unknown action "${prop}". Known actions: ${known}`);
         }
@@ -210,8 +210,19 @@ export class LithonoPage extends Lithono(LitElement) {
           ...(Object.keys(annotations).length ? { annotations } : {}),
           source: 'page-action',
           execute: async (input) => {
+            if (typeof window !== 'undefined' && typeof this.querySelectorAll === 'function') {
+              for (const form of this.querySelectorAll('form')) {
+                const actionAttr = form.getAttribute('action') ?? '';
+                if (!actionAttr.includes(`_action=${encodeURIComponent(actionName)}`)) continue;
+                const confirmMessage = form.getAttribute('data-confirm') ?? form.getAttribute('confirm');
+                if (confirmMessage && !form.hasAttribute('toolautosubmit') && !window.confirm(confirmMessage)) {
+                  throw new Error('Action cancelled by user');
+                }
+                break;
+              }
+            }
             const bound = this.actionMap as Record<string, (payload?: unknown) => Promise<unknown>>;
-            const fn = bound[actionName];
+            const fn = Object.hasOwn(bound, actionName) ? bound[actionName] : undefined;
             if (typeof fn !== 'function') {
               throw new Error(`Lithono: action "${actionName}" is unavailable`);
             }

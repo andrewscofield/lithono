@@ -77,11 +77,26 @@ function omitActionField(body: Record<string, unknown>): Record<string, unknown>
   return Object.fromEntries(Object.entries(body).filter(([key]) => key !== '_action'));
 }
 
-function asValues(input: unknown): Record<string, unknown> {
-  if (input && typeof input === 'object' && !Array.isArray(input)) {
-    return { ...(input as Record<string, unknown>) };
+const SENSITIVE_FIELD_RE = /password|passphrase|secret|token/i;
+
+function isSafeStringValue(value: unknown): boolean {
+  if (typeof value === 'string') return true;
+  if (Array.isArray(value)) return value.every((item) => typeof item === 'string');
+  return false;
+}
+
+function asValues(input: unknown, schema?: ActionDefinition['input']): Record<string, unknown> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return {};
   }
-  return {};
+  const fields = deriveFields(schema);
+  const safe: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
+    if (fields[key]?.type === 'password' || SENSITIVE_FIELD_RE.test(key)) continue;
+    if (!isSafeStringValue(value)) continue;
+    safe[key] = value;
+  }
+  return safe;
 }
 
 async function readInput(
@@ -276,10 +291,11 @@ export async function dispatchAction(options: {
   params: Record<string, string>;
   locals: Locals;
   request?: ActionRequest;
+  trustedOrigins?: readonly string[];
   loaders?: () => Promise<{ data?: unknown; layoutData?: unknown[]; params: Record<string, string> }>;
 }): Promise<ActionDispatchResult> {
-  const { c, actionName, actions, params, locals, request, loaders } = options;
-  const action = actions?.[actionName];
+  const { c, actionName, actions, params, locals, request, trustedOrigins, loaders } = options;
+  const action = actions && Object.hasOwn(actions, actionName) ? actions[actionName] : undefined;
   const json = wantsJson(c);
 
   if (!action) {
@@ -308,7 +324,7 @@ export async function dispatchAction(options: {
     };
   }
 
-  if (!isSameOriginActionRequest(c.req.raw)) {
+  if (!isSameOriginActionRequest(c.req.raw, trustedOrigins)) {
     return {
       type: 'response',
       response: jsonOrText(c, 403, { error: 'Forbidden', message: 'Cross-origin action request rejected' }),
@@ -331,7 +347,7 @@ export async function dispatchAction(options: {
           type: 'failure',
           failure: {
             action: actionName,
-            values: asValues(raw),
+            values: asValues(raw, action.input),
             issues: error.issues,
             error: error.message,
             status: 400,
@@ -388,7 +404,7 @@ export async function dispatchAction(options: {
           type: 'failure',
           failure: {
             action: actionName,
-            values: asValues(raw),
+            values: asValues(raw, action.input),
             error: error.expose ? error.message : 'Request failed',
             status: error.status,
           },
@@ -440,12 +456,27 @@ async function jsonActionBody(
   }
 }
 
-/** Missing provenance is allowed for non-browser/privacy clients; explicit cross-site evidence is not.
- * Compare against the actual request URL, never untrusted forwarded host headers.
+const SIMPLE_FORM_CONTENT_TYPE = /^(?:application\/x-www-form-urlencoded|multipart\/form-data|text\/plain)(?:\s*;|$)/i;
+
+/** Missing provenance is allowed for non-browser JSON/API clients; explicit cross-site
+ * evidence and headerless browser-form submissions are rejected.
+ * Compare against the actual request URL (plus configured trustedOrigins), never untrusted forwarded host headers.
  */
-export function isSameOriginActionRequest(request: Request): boolean {
+export function isSameOriginActionRequest(
+  request: Request,
+  trustedOrigins?: readonly string[]
+): boolean {
   if (['GET', 'HEAD', 'OPTIONS'].includes(request.method.toUpperCase())) return true;
-  const target = new URL(request.url).origin;
+  const allowedOrigins = new Set<string>([new URL(request.url).origin]);
+  if (trustedOrigins) {
+    for (const candidate of trustedOrigins) {
+      try {
+        allowedOrigins.add(new URL(candidate).origin);
+      } catch {
+        // ignore invalid configured origin
+      }
+    }
+  }
   const origin = request.headers.get('Origin');
   const referer = request.headers.get('Referer');
   const site = request.headers.get('Sec-Fetch-Site');
@@ -453,18 +484,23 @@ export function isSameOriginActionRequest(request: Request): boolean {
   if (origin !== null) {
     try {
       const parsed = new URL(origin);
-      return parsed.origin === target && origin === parsed.origin;
+      return allowedOrigins.has(parsed.origin) && origin === parsed.origin;
     } catch { return false; }
   }
   if (referer !== null) {
-    try { return new URL(referer).origin === target; } catch { return false; }
+    try { return allowedOrigins.has(new URL(referer).origin); } catch { return false; }
   }
-  return site === null || site === 'same-origin' || site === 'none';
+  if (site === 'same-origin' || site === 'none') return true;
+  if (site !== null) return false;
+  const contentType = request.headers.get('Content-Type') ?? '';
+  if (SIMPLE_FORM_CONTENT_TYPE.test(contentType.trim()) && request.headers.has('Cookie')) return false;
+  return true;
 }
 
 function protocolResponse(c: Context, body: ActionEnvelope, status = 200, headers?: HeadersInit): Response {
   const responseHeaders = new Headers(headers);
   responseHeaders.set('Content-Type', 'application/json; charset=utf-8');
+  responseHeaders.set('X-Content-Type-Options', 'nosniff');
   responseHeaders.set(ACTION_PROTOCOL_HEADER, ACTION_PROTOCOL_VERSION);
   return c.newResponse(JSON.stringify(body), { status: status as StatusCode, headers: responseHeaders });
 }
@@ -500,8 +536,12 @@ function jsonOrText(
   if (wantsJson(c)) {
     return protocolResponse(c, { version: 1, ok: false, error: body }, status, headers);
   }
-  return new Response(body.message, {
-    status,
-    headers: { 'Content-Type': 'text/plain; charset=utf-8', ...headers },
+  return c.newResponse(body.message, {
+    status: status as StatusCode,
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+      ...headers,
+    },
   });
 }

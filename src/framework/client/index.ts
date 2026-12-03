@@ -1,4 +1,17 @@
-export { html, noChange, nothing, repeat } from './lit.ts';
+export {
+  html,
+  noChange,
+  nothing,
+  repeat,
+  when,
+  choose,
+  join,
+  keyed,
+  classMap,
+  styleMap,
+  ifDefined,
+  live,
+} from './lit.ts';
 export { unsafeHTML } from 'lit/directives/unsafe-html.js';
 export { createActionProxy, ActionRequestError } from './action-proxy.ts';
 export { bindActions, descriptorsFromMeta } from './action-view.ts';

@@ -43,11 +43,15 @@ The bookstore uses USD. Store prices as integer cents: `2400` represents `$24.00
 </article>
 ```
 
-`data` is the object returned by this page's loader. `${data.book.title}` is a Lithono template expression that reads its `book` property. Text expressions are escaped; book titles are not interpreted as HTML. This template becomes a Lit render function during compilation.
+`data` is the object returned by this page's loader. Every `.html` template compiles directly as the body of a Lit `` html`...` `` tagged template literal—normal HTML on the outside, JavaScript expressions inside `${...}`, and auto-imported Lit helpers (`html`, `nothing`, `when`, `repeat`, `choose`, `join`, `keyed`, `classMap`, `styleMap`, `ifDefined`, `live`, `unsafeHTML`). Text expressions are escaped; book titles are not interpreted as HTML.
+
+For conditionals and loops, use standard JavaScript and Lit directives inside `${...}`:
+- `${when(data.user, () => html`<a href="/account">Account</a>`)}` or `${data.user ? html`...` : nothing}`
+- `${data.books.map((book) => html`<li>${book.title}</li>`)}` or `${repeat(data.books, (b) => b.id, (book) => html`...`)}`
 
 Use explicit `data.*` access for page and layout loader values in new templates. This makes their source clear and avoids confusing them with loop variables, component fields, or JavaScript globals. `params`, `url`, and `actions` are separate framework-provided template names.
 
-> Older templates may use `${book.title}` as an inferred loader shorthand. It remains supported for compatibility; these docs recommend `${data.book.title}` for new route templates. Explicit access helps tooling, but does not itself enable semantic TypeScript checking of HTML expressions.
+> Older templates may use `${book.title}` as an inferred loader shorthand. It remains supported for compatibility, but is deprecated and flagged as a soft warning by `lithono check`; use `${data.book.title}` for new route templates. Explicit access helps tooling, but does not itself enable semantic TypeScript checking of HTML expressions.
 
 There is no click handler here because a link already does the job.
 

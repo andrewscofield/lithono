@@ -69,6 +69,7 @@ export {
   post,
   put,
   redirect,
+  safeRedirectPath,
 } from './define.ts';
 
 export type { ActionHelperOptions, DefinedAction } from './define.ts';

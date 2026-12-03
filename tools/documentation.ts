@@ -12,10 +12,15 @@ import type { Root, Code } from 'mdast';
 import type { Plugin } from 'vite';
 import { renderCode } from '../src/server/code-highlight.ts';
 import { compileHtml } from '../src/framework/compiler/html.ts';
+import { escapeHtml } from '../src/framework/server/document.ts';
+import {
+  parseVisualFenceMeta,
+  visualSummaryMarkdown,
+} from '../src/lib/visual-guide-model.ts';
 import type { DocArticle, DocGroup, DocHeading } from '../src/lib/documentation.ts';
 
 export const documentationSections = ['Get started', 'Learn Lithono', 'Guides', 'Coming from…', 'Styling', 'API reference'];
-export const documentationOrder = ['introduction', 'installation', 'first-page', 'project-structure', 'bookstore', 'routing', 'loaders-actions', 'forms', 'components', 'url-state', 'rendering', 'tutorial-bookstore', 'tutorial-database', 'tutorial-accounts', 'tutorial-editing', 'tutorial-receiving', 'tutorial-publishing', 'tutorial-production', 'tutorial-checkpoints', 'executable-examples', 'receiving-stock', 'authentication', 'webmcp', 'testing', 'debugging', 'deployment', 'migration', 'lab-source', 'comparison', 'from-nextjs', 'from-tanstack-start', 'from-sveltekit', 'styling', 'design-system', 'dark-mode', 'tailwind', 'reference-routes', 'reference-actions', 'reference-elements', 'reference-controllers', 'reference-context', 'reference-forms', 'reference-navigation', 'reference-url-state', 'reference-server', 'reference-auth', 'reference-animation', 'reference-config'];
+export const documentationOrder = ['introduction', 'installation', 'first-page', 'project-structure', 'visual-guide', 'bookstore', 'routing', 'loaders-actions', 'forms', 'components', 'url-state', 'rendering', 'tutorial-bookstore', 'tutorial-database', 'tutorial-accounts', 'tutorial-editing', 'tutorial-receiving', 'tutorial-publishing', 'tutorial-production', 'tutorial-checkpoints', 'executable-examples', 'receiving-stock', 'authentication', 'webmcp', 'testing', 'debugging', 'deployment', 'migration', 'lab-source', 'comparison', 'from-nextjs', 'from-tanstack-start', 'from-sveltekit', 'styling', 'design-system', 'dark-mode', 'tailwind', 'reference-routes', 'reference-actions', 'reference-elements', 'reference-controllers', 'reference-context', 'reference-forms', 'reference-navigation', 'reference-url-state', 'reference-server', 'reference-auth', 'reference-animation', 'reference-config'];
 const text = (node: { value?: string; children?: unknown[] }): string => node.value ?? (node.children ?? []).map(child => text(child as Parameters<typeof text>[0])).join('');
 const slug = (value: string) => value.toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-');
 
@@ -56,6 +61,24 @@ export async function buildDocumentation(root: string, watch: (file: string) => 
     visit(tree, 'link', node => { links.push({ from: id, href: node.url }); });
     visit(tree, 'code', node => { codes.push(node); });
     for (const node of codes) {
+      if (node.lang === 'lithono-visual') {
+        const cfg = parseVisualFenceMeta(node.meta);
+        const attrs = [
+          `zoom="${escapeHtml(cfg.zoom)}"`,
+          `focus="${escapeHtml(cfg.focus)}"`,
+          `view="${escapeHtml(cfg.view)}"`,
+          `layers="${escapeHtml(cfg.layers.join(','))}"`,
+          `controls="${escapeHtml(cfg.controls)}"`,
+          `expand-href="${escapeHtml(cfg.expandHref)}"`,
+          ...(cfg.compact ? ['compact'] : []),
+        ].join(' ');
+        const fallbackText = visualSummaryMarkdown(cfg).replace(/^>\s*/, '').replace(/\*\*/g, '');
+        codeBlocks.set(
+          node,
+          `<lithono-visual-guide ${attrs}><p class="lvg-noscript">${escapeHtml(fallbackText)}</p></lithono-visual-guide>`
+        );
+        continue;
+      }
       const include = node.meta?.match(/source="([^"]+)"/)?.[1];
       if (include) {
         // Fixed author-time paths, never request input. Keep secrets and private modules out.
@@ -87,13 +110,17 @@ export async function buildDocumentation(root: string, watch: (file: string) => 
     const html = String(renderer.stringify(await renderer.run(tree)));
     const markdownTree = structuredClone(tree);
     markdownTree.children = markdownTree.children.filter(node => node.type !== 'yaml');
-    // Preserve the authored Markdown, expanding source fences for machine readers.
+    // Preserve the authored Markdown, expanding source fences and visual widgets for machine readers.
     let markdown = source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
-    for (const node of codes.filter(node => node.meta?.includes('source=') || node.meta?.includes('generated='))) {
+    for (const node of codes.filter(node => node.lang === 'lithono-visual' || node.meta?.includes('source=') || node.meta?.includes('generated='))) {
       const start = node.position!.start.offset!;
       const end = node.position!.end.offset!;
       const original = source.slice(start, end);
-      markdown = markdown.replace(original, `\`\`\`${node.lang ?? ''}\n${node.value}\n\`\`\``);
+      if (node.lang === 'lithono-visual') {
+        markdown = markdown.replace(original, visualSummaryMarkdown(parseVisualFenceMeta(node.meta)));
+      } else {
+        markdown = markdown.replace(original, `\`\`\`${node.lang ?? ''}\n${node.value}\n\`\`\``);
+      }
     }
     articles.push({ id, title: meta.title, description: meta.description, section: meta.section, html, markdown: `# ${meta.title}\n\n${markdown.trim()}\n`, search: text(markdownTree), headings });
   }

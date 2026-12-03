@@ -98,22 +98,27 @@ export function attachUiDeclarativeBridge(
         : host.querySelector('[data-lithono-page]') ?? host.closest('[data-lithono-page]')) as
         | (HTMLElement & { actionMap?: Record<string, (...args: never[]) => Promise<unknown>> })
         | null;
-      const actionFn = (pageHost?.actionMap?.[actionName] ?? host.actionMap?.[actionName]) as
-        | ((payload?: unknown) => Promise<unknown>)
-        | undefined;
+      const pageMap = pageHost?.actionMap;
+      const hostMap = host.actionMap;
+      const actionFn = (
+        (pageMap && Object.hasOwn(pageMap, actionName) ? pageMap[actionName] : undefined) ??
+        (hostMap && Object.hasOwn(hostMap, actionName) ? hostMap[actionName] : undefined)
+      ) as ((payload?: unknown) => Promise<unknown>) | undefined;
       if (typeof actionFn !== 'function') return;
 
-      const payload: Record<string, unknown> = {};
+      const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+      const payload: Record<string, unknown> = Object.create(null);
       for (const attr of Array.from(target.attributes)) {
         if (attr.name.startsWith('data-payload-') && attr.name.length > 'data-payload-'.length) {
-          payload[toCamelCase(attr.name.slice('data-payload-'.length))] = attr.value;
+          const key = toCamelCase(attr.name.slice('data-payload-'.length));
+          if (!FORBIDDEN_KEYS.has(key)) payload[key] = attr.value;
         }
       }
       const fieldName =
         target.getAttribute('name') ||
         target.getAttribute('data-action-field') ||
         'value';
-      payload[fieldName] = value;
+      if (!FORBIDDEN_KEYS.has(fieldName)) payload[fieldName] = value;
 
       void Promise.resolve(actionFn(payload))
         .then((result) => {

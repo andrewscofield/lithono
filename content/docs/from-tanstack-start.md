@@ -33,13 +33,13 @@ export function loader() {
 
 ```html title="Lithono — src/pages/books/page.html"
 <ul>
-  <lithono-each items="${data.books}" as="book" key="title">
+  ${repeat(data.books, (book) => book.title, (book) => html`
     <li>${book.title}: ${book.stock} copies</li>
-  </lithono-each>
+  `)}
 </ul>
 ```
 
-`data.books` comes from the loader. Inside the loop, `book` is the declared local item, so its properties remain `book.title` and `book.stock`.
+`data.books` comes from the loader. Every `.html` file compiles as a Lit `` html`...` `` template literal with standard Lit helpers (`html`, `nothing`, `when`, `repeat`, etc.) auto-imported, so `book` is an ordinary JavaScript parameter inside the callback.
 
 ## Mutate with a named action
 

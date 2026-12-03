@@ -71,7 +71,7 @@ A layout does not provide the page's four contexts. `pageData()` still reads the
 
 The compiler normally supplies registration and the sibling HTML/CSS connection. Avoid registering an additional, mismatched tag in a trio.
 
-`html`, `nothing`, `unsafeHTML`, and `renderLight` are available from both `lithono` and `lithono/client`; the client entry also exports `noChange` and `repeat`. `html` creates a Lit template, `nothing` renders no value, `noChange` retains a binding, and `repeat(items, key, template)` supports keyed list identity. `renderLight()` is a framework composition directive, not a command to rewrite a DOM subtree. `unsafeHTML` inserts deliberately trusted HTML; ordinary expressions escape text.
+`html`, `nothing`, `unsafeHTML`, and `renderLight` are available from both `lithono` and `lithono/client`; the client entry also exports `noChange`, `when`, `repeat`, `choose`, `join`, `keyed`, `classMap`, `styleMap`, `ifDefined`, and `live`. Every `.html` template compiles as the body of a Lit `` html`...` `` template literal and auto-imports any of these Lit helpers when referenced inside `${...}`. In component `.html` templates, read class properties, state, and handlers through `this.*` (e.g. `${this.count}`, `@click="${this.increment}"`). `renderLight()` is a framework composition directive, not a command to rewrite a DOM subtree. `unsafeHTML` inserts deliberately trusted HTML; ordinary expressions escape text.
 
 ## Lifecycle and availability
 

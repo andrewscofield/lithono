@@ -94,9 +94,9 @@ if (prefix && !tag.startsWith(prefix)) {
   tag = `${prefix}${tag}`;
 }
 
-if (!tag.includes('-')) {
+if (!/^[a-z][a-z0-9]*-[a-z0-9-]*$/.test(tag)) {
   console.error(
-    'Component name must be a hyphenated custom element tag, e.g. listing-card or configured with a prefix'
+    'Component name must be a lowercase hyphenated custom element tag (e.g. listing-card), with no path separators'
   );
   process.exit(1);
 }

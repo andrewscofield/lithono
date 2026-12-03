@@ -12,6 +12,9 @@ Lithono renders compatible templates and components on the server. The current i
 
 Compatible shadow components can emit declarative shadow roots. Browser-only integrations need meaningful fallback content and explicit client registration.
 
+```lithono-visual zoom="blueprint" view="built" compact
+```
+
 ## Page hydration is a choice
 
 ```ts title="A reading page"

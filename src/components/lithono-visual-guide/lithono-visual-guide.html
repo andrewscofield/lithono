@@ -1,0 +1,226 @@
+<section
+  class="${classMap({
+    'lvg': true,
+    'lvg--compact': this.compact,
+    'lvg--blocks': this.safeZoom === 'blocks',
+    'lvg--blueprint': this.safeZoom === 'blueprint',
+    'lvg--code': this.safeZoom === 'code',
+    'lvg--built': this.safeView === 'built',
+  })}"
+  aria-label="Interactive Lithono architecture visual guide"
+>
+  ${when(
+    this.safeControls !== 'none',
+    () => html`
+      <div class="lvg-toolbar">
+        <div class="lvg-group lvg-zoom-group">
+          <span class="lvg-label">Zoom</span>
+          <div class="lvg-zoom-bar">
+            <button type="button" class="lvg-icon-btn" aria-label="Zoom out" disabled="${this.zoomIndex === 0}" @click="${() => this.stepZoom(-1)}">−</button>
+            <input type="range" class="lvg-slider" min="0" max="2" step="1" aria-label="Zoom level: Blocks, Blueprint, or Real Code" .value="${String(this.zoomIndex)}" @input="${this.onZoomInput}" />
+            <button type="button" class="lvg-icon-btn" aria-label="Zoom in" disabled="${this.zoomIndex === 2}" @click="${() => this.stepZoom(1)}">+</button>
+          </div>
+          <span class="lvg-zoom-readout">${this.zoomLabel}</span>
+        </div>
+
+        <div class="lvg-group">
+          <span class="lvg-label">Mode</span>
+          <div class="lvg-segmented" role="group" aria-label="View mode">
+            <button type="button" class="${classMap({ 'lvg-pill': true, 'is-active': this.safeView === 'source' })}" aria-pressed="${this.safeView === 'source' ? 'true' : 'false'}" @click="${() => this.setView('source')}">Source Files</button>
+            <button type="button" class="${classMap({ 'lvg-pill': true, 'is-active': this.safeView === 'built' })}" aria-pressed="${this.safeView === 'built' ? 'true' : 'false'}" @click="${() => this.setView('built')}">How It Builds</button>
+          </div>
+        </div>
+
+        ${when(
+          this.safeControls === 'full',
+          () => html`
+            <div class="lvg-group">
+              <span class="lvg-label">Focus</span>
+              <div class="lvg-segmented" role="group" aria-label="Focus region">
+                ${this.focusOrder.map(
+                  (target) => html`
+                    <button type="button" class="${classMap({ 'lvg-pill': true, 'is-active': this.safeFocus === target })}" aria-pressed="${this.safeFocus === target ? 'true' : 'false'}" @click="${() => this.setFocus(target)}">${this.focusTitle(target)}</button>
+                  `
+                )}
+              </div>
+            </div>
+
+            <div class="lvg-group">
+              <span class="lvg-label">Layers</span>
+              <div class="lvg-segmented" role="group" aria-label="Toggle file layers">
+                ${this.layerList.map(
+                  (layer) => html`
+                    <button type="button" class="${classMap({ 'lvg-layer-btn': true, [`lvg-layer-btn--${layer}`]: true, 'is-active': this.isLayerOn(layer) })}" aria-pressed="${this.isLayerOn(layer) ? 'true' : 'false'}" @click="${() => this.toggleLayer(layer)}"><span class="lvg-dot"></span>${this.layerTitle(layer)}</button>
+                  `
+                )}
+              </div>
+            </div>
+          `
+        )}
+
+        ${when(this.compact, () => html`<a class="lvg-expand-link" href="${this.resolvedExpandHref}">Open full explorer →</a>`)}
+      </div>
+    `
+  )}
+
+  ${when(
+    this.focusedRegion !== null,
+    () => html`
+      <div class="lvg-callout" role="status">
+        <div class="lvg-callout-head">
+          <strong>${this.focusedRegion?.title}</strong>
+          <span class="lvg-badge lvg-badge--${this.focusedRegion?.badgeTone}">${this.focusedRegion?.badge}</span>
+          <code>${this.focusedRegion?.folder}</code>
+        </div>
+        <p>${this.focusedRegion?.summary}</p>
+        <p class="lvg-callout-meta"><strong>Data flow:</strong> ${this.focusedRegion?.dataFlow}</p>
+      </div>
+    `
+  )}
+
+  ${when(
+    this.safeView === 'source' && this.safeZoom === 'code',
+    () => html`
+      <div class="lvg-connections" role="group" aria-label="Highlight connections between files">
+        <span class="lvg-label">Trace links:</span>
+        ${this.connections.map(
+          (conn) => html`
+            <button type="button" class="${classMap({ 'lvg-conn-btn': true, 'is-active': this.activeConnection === conn.id })}" aria-pressed="${this.activeConnection === conn.id ? 'true' : 'false'}" @click="${() => this.toggleConnection(conn.id)}">${conn.label}</button>
+          `
+        )}
+      </div>
+      ${when(
+        this.activeConnectionSpec !== null,
+        () => html`<p class="lvg-conn-note"><strong>${this.activeConnectionSpec?.from} → ${this.activeConnectionSpec?.to}:</strong> ${this.activeConnectionSpec?.summary}</p>`
+      )}
+    `
+  )}
+
+  <div class="lvg-workspace">
+    <div class="lvg-stage">
+      ${when(
+        this.safeView === 'source',
+        () => html`
+          <div class="${classMap({ 'lvg-region': true, 'lvg-region--layout': true, 'is-focused': this.isRegionFocused('layout'), 'is-dimmed': this.isRegionDimmed('layout') })}" @click="${(e) => this.selectRegionClick(e, 'layout')}">
+            <header class="lvg-region-head">
+              <div class="lvg-region-title">
+                <span class="lvg-region-name">${this.regions.layout.title}</span>
+                <span class="lvg-badge lvg-badge--server">${this.regions.layout.badge}</span>
+              </div>
+              ${when(this.safeZoom !== 'blocks', () => html`<code class="lvg-folder">${this.regions.layout.folder}</code>`)}
+            </header>
+
+            <lithono-visual-files .files="${this.filesFor('layout')}" zoom="${this.safeZoom}" layers="${this.layers}" .activeConnection="${this.activeConnection}"></lithono-visual-files>
+
+            <div class="lvg-slot-frame">
+              <span class="lvg-slot-tag">&lt;slot&gt; page renders inside layout</span>
+
+              <div class="${classMap({ 'lvg-region': true, 'lvg-region--page': true, 'is-focused': this.isRegionFocused('page'), 'is-dimmed': this.isRegionDimmed('page') })}" @click="${(e) => this.selectRegionClick(e, 'page')}">
+                <header class="lvg-region-head">
+                  <div class="lvg-region-title">
+                    <span class="lvg-region-name">${this.regions.page.title}</span>
+                    <span class="lvg-badge lvg-badge--server">${this.regions.page.badge}</span>
+                  </div>
+                  ${when(this.safeZoom !== 'blocks', () => html`<code class="lvg-folder">${this.regions.page.folder}</code>`)}
+                </header>
+
+                <lithono-visual-files .files="${this.filesFor('page')}" zoom="${this.safeZoom}" layers="${this.layers}" .activeConnection="${this.activeConnection}"></lithono-visual-files>
+
+                <div class="lvg-children">
+                  ${this.childRegions.map(
+                    (childId) => html`
+                      <div class="${classMap({ 'lvg-region': true, [`lvg-region--${childId}`]: true, 'is-focused': this.isRegionFocused(childId), 'is-dimmed': this.isRegionDimmed(childId) })}" @click="${(e) => this.selectRegionClick(e, childId)}">
+                        <header class="lvg-region-head">
+                          <div class="lvg-region-title">
+                            <span class="lvg-region-name">${this.regions[childId].title}</span>
+                            <span class="lvg-badge lvg-badge--${this.regions[childId].badgeTone}">${this.regions[childId].badge}</span>
+                          </div>
+                          ${when(this.safeZoom !== 'blocks', () => html`<code class="lvg-folder">${this.regions[childId].folder}</code>`)}
+                        </header>
+                        <lithono-visual-files .files="${this.filesFor(childId)}" zoom="${this.safeZoom}" layers="${this.layers}" .activeConnection="${this.activeConnection}"></lithono-visual-files>
+                      </div>
+                    `
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        `,
+        () => html`
+          <div class="lvg-built-grid">
+            ${this.builtBuckets.map(
+              (bucket) => html`
+                <article class="lvg-bucket lvg-bucket--${bucket.id}">
+                  <header class="lvg-bucket-head">
+                    <span class="lvg-step">${bucket.step}</span>
+                    <div>
+                      <h3>${bucket.title}</h3>
+                      <span class="lvg-badge lvg-badge--${bucket.badgeTone}">${bucket.badge}</span>
+                    </div>
+                  </header>
+                  <p class="lvg-bucket-summary">${bucket.summary}</p>
+                  <div class="lvg-bucket-chips">
+                    ${this.filesForBucket(bucket).map(
+                      (file) => html`
+                        <span class="${classMap({ 'lvg-built-file': true, [`lvg-built-file--${file.layer}`]: true, 'is-off': !this.isLayerOn(file.layer), 'is-dimmed': this.isRegionDimmed(file.region) })}">
+                          <span class="lvg-chip lvg-chip--${file.layer}">${this.layerTitle(file.layer)}</span>
+                          ${when(this.safeZoom !== 'blocks', () => html`<span>${file.name}</span>`)}
+                        </span>
+                      `
+                    )}
+                  </div>
+                  ${when(
+                    this.safeZoom === 'code',
+                    () => html`<pre class="lvg-code lvg-code--built"><code>${bucket.outputPreview.map((line) => html`<span class="lvg-line">${line}</span>`)}</code></pre>`
+                  )}
+                </article>
+              `
+            )}
+          </div>
+        `
+      )}
+    </div>
+
+    ${when(
+      !this.compact || this.safeZoom !== 'blocks',
+      () => html`
+        <aside class="lvg-preview" aria-label="Live visual preview of the resulting page">
+          <div class="lvg-preview-chrome">
+            <span class="lvg-preview-url">/books/the-native-web</span>
+            <span class="lvg-preview-state">${this.hasCss ? 'Styled' : 'Raw HTML'} · ${this.hasTs ? 'Live TS' : 'Static'}</span>
+          </div>
+
+          <div class="${classMap({ 'lvg-preview-body': true, 'no-css': !this.hasCss, 'no-html': !this.hasHtml })}">
+            ${when(
+              this.hasHtml,
+              () => html`
+                <div class="${classMap({ 'lvg-p-layout': true, 'is-focused': this.isRegionFocused('layout'), 'is-dimmed': this.isRegionDimmed('layout') })}" @click="${() => this.setFocus('layout')}">
+                  <div class="lvg-p-bar">
+                    <strong>${this.hasTs ? 'Chapter House' : '{{ data.shopName }}'}</strong>
+                    <span>Books · Cart</span>
+                  </div>
+
+                  <div class="${classMap({ 'lvg-p-page': true, 'is-focused': this.isRegionFocused('page'), 'is-dimmed': this.isRegionDimmed('page') })}" @click="${(e) => this.selectRegionClick(e, 'page')}">
+                    <span class="${classMap({ 'lvg-p-badge': true, 'is-focused': this.isRegionFocused('fragment'), 'is-dimmed': this.isRegionDimmed('fragment') })}" @click="${(e) => this.selectRegionClick(e, 'fragment')}">${this.hasTs ? 'In stock' : '{{ label }}'}</span>
+                    <h4>${this.hasTs ? 'The Native Web' : '{{ data.book.title }}'}</h4>
+                    <p class="lvg-p-author">By Ada Rivers · $24.00</p>
+
+                    <div class="${classMap({ 'lvg-p-counter': true, 'is-focused': this.isRegionFocused('component'), 'is-dimmed': this.isRegionDimmed('component') })}" @click="${(e) => this.selectRegionClick(e, 'component')}">
+                      <span>Order: <strong>${this.previewQuantity}</strong> of 8</span>
+                      <div class="lvg-p-counter-btns">
+                        <button type="button" disabled="${!this.hasTs || this.previewQuantity <= 1}" @click="${(e) => { e.stopPropagation(); this.decrementPreview(); }}">−</button>
+                        <button type="button" disabled="${!this.hasTs || this.previewQuantity >= 8}" @click="${(e) => { e.stopPropagation(); this.incrementPreview(); }}">+ Add copy</button>
+                      </div>
+                      ${when(!this.hasTs, () => html`<small class="lvg-p-static-note">TS off: static SSR fallback</small>`)}
+                    </div>
+                  </div>
+                </div>
+              `,
+              () => html`<div class="lvg-p-empty"><p>HTML layer is off.</p><small>Turn HTML back on to render markup.</small></div>`
+            )}
+          </div>
+        </aside>
+      `
+    )}
+  </div>
+</section>

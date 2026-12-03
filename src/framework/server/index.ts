@@ -1,7 +1,7 @@
 import './dom-shim.ts';
 import { Hono } from 'hono';
 import { logger } from 'hono/logger';
-import type { Context } from 'hono';
+import type { Context, ExecutionContext } from 'hono';
 import { html, unsafeStatic } from 'lit/static-html.js';
 import { renderLight } from '@lit-labs/ssr-client/directives/render-light.js';
 import type {
@@ -52,6 +52,8 @@ export interface LithonoAppOptions {
   plugins?: LithonoPlugin[];
   schema?: SchemaOptions;
   inline?: InlinePolicy;
+  /** Additional canonical origins accepted by same-origin action checks behind reverse proxies (e.g. `['https://app.example.com']`). */
+  trustedOrigins?: string[];
 }
 
 async function collectLocals(
@@ -90,12 +92,16 @@ function buildRequestContext(
 async function handleError(c: Context, error: unknown) {
   if (error instanceof Response) return error;
   if (error instanceof HttpError) {
-    return new Response(error.expose ? error.message : 'Request failed', {
-      status: error.status,
-      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    return c.newResponse(error.expose ? error.message : 'Request failed', {
+      status: error.status as never,
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'X-Content-Type-Options': 'nosniff',
+      },
     });
   }
   console.error(error);
+  c.header('X-Content-Type-Options', 'nosniff');
   return c.text('Internal Server Error', 500);
 }
 
@@ -216,6 +222,9 @@ async function renderRoute(
   const state = await loadState(route, ctx, options, failure);
 
   if (c.req.header('X-Lithono-Revalidate') === '1' || (wantsJson(c) && c.req.header('X-Lithono-Revalidate'))) {
+    c.header('Vary', 'Accept, X-Lithono-Revalidate');
+    c.header('Cache-Control', 'private, no-store');
+    c.header('X-Content-Type-Options', 'nosniff');
     return c.json(state);
   }
 
@@ -388,6 +397,7 @@ export function createLithonoApp(options: LithonoAppOptions = {}) {
               params,
               locals,
               request: actionRequest,
+              trustedOrigins: options.trustedOrigins,
               loaders: async () => {
                 const ctx = buildRequestContext(c, params, locals, { url: pageUrlForRevalidate(c) });
                 return loadState(route, ctx, options);
@@ -433,7 +443,13 @@ export function createLithonoApp(options: LithonoAppOptions = {}) {
 
   app.all('*', async (c) => {
     await ready;
-    return inner.fetch(c.req.raw, c.env);
+    let execCtx: ExecutionContext | undefined;
+    try {
+      execCtx = c.executionCtx;
+    } catch {
+      execCtx = undefined;
+    }
+    return inner.fetch(c.req.raw, c.env, execCtx);
   });
 
   return app;

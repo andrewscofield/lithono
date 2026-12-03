@@ -1,0 +1,63 @@
+<article class="visual-guide-page">
+  <nav class="docs-breadcrumb" aria-label="Breadcrumb">
+    <a href="/docs">Docs</a>
+    <span aria-hidden="true">/</span>
+    <span>Get started</span>
+  </nav>
+
+  <header class="docs-article-header visual-guide-header">
+    <p class="eyebrow">Get started</p>
+    <h1>Visual architecture guide</h1>
+    <p class="docs-lead">
+      Zoom from colored blocks down to real code, spotlight any piece of the page, toggle HTML / CSS / TS layers,
+      and flip between your source files and how Lithono assembles them for the server and browser.
+    </p>
+    <a href="/documentation/visual-guide.md">Read as Markdown</a>
+  </header>
+
+  <lithono-visual-guide
+    zoom="${data.zoom}"
+    focus="${data.focus}"
+    view="${data.view}"
+    layers="${data.layers}"
+  ></lithono-visual-guide>
+
+  <section class="visual-guide-legend">
+    <h2>Quick mental model</h2>
+    <div class="visual-guide-cards">
+      <div class="visual-guide-card">
+        <h3>1. Separate by role, not boilerplate</h3>
+        <p>
+          Keep markup in <code>.html</code>, styles in <code>.css</code>, and server or component logic in
+          <code>.ts</code>. Every <code>.html</code> file compiles as a Lit <code>html``</code> template literal.
+        </p>
+      </div>
+      <div class="visual-guide-card">
+        <h3>2. Server-only vs. browser islands</h3>
+        <p>
+          <code>layout.ts</code> and <code>page.ts</code> stay on the server. HTML/CSS fragments like
+          <code>&lt;book-badge&gt;</code> inline with zero JS. Only interactive trios like
+          <code>&lt;stock-counter&gt;</code> ship client JavaScript.
+        </p>
+      </div>
+      <div class="visual-guide-card">
+        <h3>3. Embed anywhere in docs</h3>
+        <p>
+          This explorer is a standard Lithono component (<code>&lt;lithono-visual-guide&gt;</code>) that can be
+          pre-focused on any layer or zoom level across the documentation.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <nav class="docs-pagination" aria-label="Adjacent pages">
+    <a href="/docs/project-structure">
+      <span>← Previous</span>
+      <strong>Project structure</strong>
+    </a>
+    <a href="/docs/bookstore">
+      <span>Next →</span>
+      <strong>Explore Chapter House</strong>
+    </a>
+  </nav>
+</article>

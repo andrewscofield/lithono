@@ -117,12 +117,14 @@ export function buildVscodeHtmlData(manifest: CemPackage, root?: string) {
   const tags: Array<{ name: string; description?: string; attributes?: unknown[]; references?: unknown[] }> = [
     {
       name: 'lithono-if',
-      description: 'Compile-only: becomes `${when ? html`…` : nothing}`. Never a custom element.',
+      description:
+        'Deprecated compile-only tag. Prefer `${when(cond, () => html`…`)}` or `${cond ? html`…` : nothing}` directly in .html templates.',
       attributes: [{ name: 'when', description: 'JavaScript expression. Truthy keeps the inner HTML.' }],
     },
     {
       name: 'lithono-each',
-      description: 'Compile-only: becomes `.map()` or `repeat()`. Never a custom element.',
+      description:
+        'Deprecated compile-only tag. Prefer `${items.map((item) => html`…`)}` or `${repeat(items, (item) => item.id, (item) => html`…`)}` directly in .html templates.',
       attributes: [
         { name: 'items', description: 'Array expression to iterate.' },
         { name: 'as', description: 'Loop variable name (default: item).' },

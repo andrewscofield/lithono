@@ -8,6 +8,7 @@ import type { WebMcpGlobalConfig } from './webmcp/types.ts';
 
 export type {
   CloudflareAdapterOptions,
+  CloudflareDevProxyOptions,
   EdgeAdapterOptions,
   LithonoAdapter,
   VercelAdapterOptions,

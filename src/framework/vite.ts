@@ -1,7 +1,9 @@
 import { existsSync, globSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import devServer, { defaultOptions } from '@hono/vite-dev-server';
+import type { CloudflareDevProxyOptions } from './adapters/index.ts';
 import {
   mergeConfig,
   isRunnableDevEnvironment,
@@ -195,7 +197,7 @@ function getExternalElementEntry(tag: string, config: LithonoConfig, root: strin
   return undefined;
 }
 
-function elementEntries(root: string, config: LithonoConfig): string[] {
+function elementEntries(root: string, config: LithonoConfig, options?: { forServer?: boolean }): string[] {
   const files = [...listElementFiles(root), ...listPageHtml(root)];
   const entries = files.map((file) => {
     const spec = toImportPath(root, file);
@@ -209,13 +211,18 @@ function elementEntries(root: string, config: LithonoConfig): string[] {
     }
     // Synthetic IDs remain stable through the existing public module/asset path API.
     const id = `${EXTERNAL_ELEMENT_PREFIX}${tag}`;
-    entries.push(`  ${JSON.stringify(id)}: Object.assign(() => import(${JSON.stringify(id)}), ${JSON.stringify({ tag, clientOnly: entry.mode === 'client-only' })})`);
+    const isClientOnly = entry.mode === 'client-only';
+    const loaderExpr =
+      options?.forServer && isClientOnly
+        ? '() => Promise.resolve({})'
+        : `() => import(${JSON.stringify(id)})`;
+    entries.push(`  ${JSON.stringify(id)}: Object.assign(${loaderExpr}, ${JSON.stringify({ tag, clientOnly: isClientOnly })})`);
   }
   return entries;
 }
 
 function generatedElementLoader(root: string, config: LithonoConfig): string {
-  const entries = elementEntries(root, config);
+  const entries = elementEntries(root, config, { forServer: true });
   return `export function loadElementModules() {
   return {
 ${entries.join(',\n')}
@@ -624,6 +631,83 @@ export function lithono(options?: LithonoConfig): Plugin {
   };
 }
 
+interface PlatformProxyLike {
+  env: Record<string, unknown>;
+  ctx: {
+    waitUntil: (promise: Promise<unknown>) => void;
+    passThroughOnException: () => void;
+  };
+  caches?: unknown;
+  cf?: unknown;
+  dispose: () => Promise<void>;
+}
+
+function createCloudflareDevAdapter(
+  root: string,
+  devProxy: boolean | CloudflareDevProxyOptions
+) {
+  let proxyPromise: Promise<PlatformProxyLike | null> | undefined;
+  let resolvedProxy: PlatformProxyLike | undefined;
+
+  async function loadProxy(): Promise<PlatformProxyLike | null> {
+    if (proxyPromise) return proxyPromise;
+    proxyPromise = (async () => {
+      try {
+        const req = createRequire(resolve(root, 'package.json'));
+        const wranglerEntry = req.resolve('wrangler');
+        const wrangler = (await import(pathToFileURL(wranglerEntry).href)) as {
+          getPlatformProxy?: (opts?: Record<string, unknown>) => Promise<PlatformProxyLike>;
+        };
+        if (typeof wrangler.getPlatformProxy !== 'function') return null;
+        const rawOpts = typeof devProxy === 'object' ? devProxy : {};
+        const proxyOpts: Record<string, unknown> = {
+          ...(rawOpts.configPath
+            ? { configPath: resolve(root, rawOpts.configPath) }
+            : {}),
+          ...(rawOpts.environment ? { environment: rawOpts.environment } : {}),
+          ...(rawOpts.persist !== undefined ? { persist: rawOpts.persist } : {}),
+        };
+        const proxy = await wrangler.getPlatformProxy(proxyOpts);
+        resolvedProxy = proxy;
+        if (proxy.caches && !('caches' in globalThis)) {
+          Object.assign(globalThis, { caches: proxy.caches });
+        }
+        return proxy;
+      } catch (error) {
+        if (typeof devProxy === 'object') {
+          console.warn(
+            'Lithono: failed to initialize Wrangler getPlatformProxy() for Cloudflare dev bindings:',
+            error
+          );
+        }
+        return null;
+      }
+    })();
+    return proxyPromise;
+  }
+
+  return async () => {
+    const proxy = await loadProxy();
+    if (!proxy) return {};
+    return {
+      env: proxy.env,
+      executionContext: proxy.ctx,
+      onServerClose: async () => {
+        if (resolvedProxy) {
+          const target = resolvedProxy;
+          resolvedProxy = undefined;
+          proxyPromise = undefined;
+          try {
+            await target.dispose();
+          } catch {
+            // ignore disposal errors on shutdown
+          }
+        }
+      },
+    };
+  };
+}
+
 /**
  * Assembles the full Vite configuration for a Lithono project,
  * automatically loading and merging settings from lithono.config.{ts,js}.
@@ -645,15 +729,25 @@ export function lithonoViteConfig(
       lithonoConfig.adapter?.bundleServer ||
       ['cloudflare', 'vercel', 'edge'].includes(lithonoConfig.adapter?.name ?? '')
     );
+    const isBuild = env.command === 'build';
+    const bundleSsrForBuild = isBundledEdge && isBuild;
     const preserveServerModules = !isBundledEdge;
     const serverEntry =
       lithonoConfig.server?.serverEntry ??
       lithonoConfig.adapter?.defaultEntry ??
       (isBundledEdge ? devEntry : 'src/server.ts');
 
+    const cloudflareDevAdapter =
+      env.command === 'serve' &&
+      lithonoConfig.adapter?.name === 'cloudflare' &&
+      lithonoConfig.adapter.devProxy !== false
+        ? createCloudflareDevAdapter(root, lithonoConfig.adapter.devProxy ?? true)
+        : undefined;
+
     const baseConfig: UserConfig = {
       root,
       server: {
+        ...(lithonoConfig.server?.port ? { port: lithonoConfig.server.port } : {}),
         fs: {
           allow: [root, resolve(frameworkFile('.'), '..')],
         },
@@ -672,6 +766,7 @@ export function lithonoViteConfig(
         ...(lithonoConfig.adapter?.vitePlugins ?? []),
         devServer({
           entry: devEntry,
+          ...(cloudflareDevAdapter ? { adapter: cloudflareDevAdapter } : {}),
           injectClientScript: false,
           handleHotUpdate({ server, file }) {
             const posix = file.replaceAll('\\', '/');
@@ -765,12 +860,15 @@ export function lithonoViteConfig(
                     ...readableRolldownOutput,
                     entryFileNames: 'index.js',
                     chunkFileNames: 'chunks/[name]-[hash].js',
+                    ...(lithonoConfig.adapter?.name === 'cloudflare'
+                      ? { codeSplitting: false }
+                      : {}),
                   },
             },
           },
           resolve: {
-            noExternal: isBundledEdge ? true : ['lithono'],
-            ...lithonoConfig.adapter?.ssrResolve,
+            ...(bundleSsrForBuild ? lithonoConfig.adapter?.ssrResolve : {}),
+            noExternal: bundleSsrForBuild ? true : ['lithono'],
             ...(preserveServerModules ? { external: true as const } : {}),
           },
         },
@@ -786,8 +884,15 @@ export function lithonoViteConfig(
         include: [
           'lit',
           'lit/decorators.js',
-          '@lit-labs/ssr-client',
-          '@lit-labs/ssr-client/lit-element-hydrate-support.js',
+          ...(import.meta.url.endsWith('.js')
+            ? [
+                'lithono > @lit-labs/ssr-client',
+                'lithono > @lit-labs/ssr-client/lit-element-hydrate-support.js',
+              ]
+            : [
+                '@lit-labs/ssr-client',
+                '@lit-labs/ssr-client/lit-element-hydrate-support.js',
+              ]),
         ],
       },
       builder: {},

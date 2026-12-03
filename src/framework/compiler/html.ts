@@ -2,9 +2,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { parseFragment } from 'parse5';
 import MagicString from 'magic-string';
+import ts from 'typescript-parser';
 import type { DefaultTreeAdapterMap } from 'parse5';
 import { classNameFromTag, kindFromBase, tagFromPageFile, type RouteKindName } from './tags.ts';
-import { collectLoaderKeys } from './scope.ts';
+import { collectLitHelpers, collectLoaderKeys, extractExpressions, LIT_DIRECTIVE_MODULES } from './scope.ts';
 import { tagFromModuleId } from '../element-id.ts';
 import { cssPublicPath } from './files.ts';
 import {
@@ -14,6 +15,7 @@ import {
   interpolations,
   maskExpressions,
   parseJavaScript,
+  parseModule,
 } from './parser.ts';
 import {
   generatedText,
@@ -34,7 +36,6 @@ import {
   rewriteFragmentMapped,
 } from './fragments.ts';
 import { ICON_VIRTUAL_PREFIX, resolveIconPath } from './icons.ts';
-import { extractExpressions } from './scope.ts';
 
 type ChildNode = DefaultTreeAdapterMap['childNode'];
 type Element = DefaultTreeAdapterMap['element'];
@@ -119,6 +120,7 @@ interface TransformContext {
   icons: Map<string, string>;
   needsRepeat: boolean;
   hasEvents: boolean;
+  hasPropertyBindings: boolean;
 }
 
 const VIRTUAL_TAGS = new Set(['lithono-if', 'lithono-each', 'lithono-icon', 'slot']);
@@ -168,7 +170,8 @@ function transformBody(
   kind: CompileKind,
   outer?: TransformContext,
   fromFile = '',
-  provenance?: MappedText
+  provenance?: MappedText,
+  isNestedTemplate = false
 ): {
   html: string;
   extraExprs: string[];
@@ -179,6 +182,7 @@ function transformBody(
   icons: Map<string, string>;
   needsRepeat: boolean;
   hasEvents: boolean;
+  hasPropertyBindings: boolean;
   ms: MagicString;
   mapped: MappedText;
 } {
@@ -194,6 +198,7 @@ function transformBody(
     icons: new Map(),
     needsRepeat: false,
     hasEvents: false,
+    hasPropertyBindings: false,
   };
 
   const input = provenance ?? originalText(source, fromFile || ctx.fromFile);
@@ -237,6 +242,7 @@ function transformBody(
 
       const loc = node.sourceCodeLocation;
       if (node.attrs.some((attr) => attr.name.startsWith('@') || attr.name === 'data-url-param' || attr.name === 'data-action')) ctx.hasEvents = true;
+      if (node.attrs.some((attr) => attr.name.startsWith('.'))) ctx.hasPropertyBindings = true;
       // HTML must never tokenize JavaScript quotes, angle brackets or whitespace.
       // Recover expression-bearing attribute values from their original spans.
       for (const attr of node.attrs) {
@@ -381,7 +387,8 @@ function transformBody(
           kind,
           ctx,
           fromFile,
-          sliceText(input, loc.startTag.endOffset, loc.endTag.startOffset)
+          sliceText(input, loc.startTag.endOffset, loc.endTag.startOffset),
+          isNestedTemplate
         );
 
         if (node.nodeName === 'lithono-if') {
@@ -495,20 +502,25 @@ function transformBody(
           const original = source.slice(attrLoc.startOffset, attrLoc.endOffset);
           const eq = original.indexOf('=');
           if (eq === -1) continue;
-          const name = attr.name === 'selected' && node.nodeName === 'option'
-            ? '.selected' : BOOLEAN_ATTRS.has(attr.name) ? `?${attr.name}` : original.slice(0, eq);
+          const isOptionSelected = attr.name === 'selected' && node.nodeName === 'option';
+          const name = isOptionSelected
+            ? '.selected'
+            : BOOLEAN_ATTRS.has(attr.name)
+              ? `?${attr.name}`
+              : original.slice(0, eq);
           // Selection is live state: changing defaultSelected via an attribute
           // cannot restore a select after the user has changed its selection.
           // nothing omits false on the server and clears the boolean in the client.
-          if (name === '.selected') value = `\${(${unwrapExpr(value)}) ? true : nothing}`;
+          if (isOptionSelected) value = `\${(${unwrapExpr(value)}) ? true : nothing}`;
           const attrSpans = spans.filter(
             (span) => span.start >= attrLoc.startOffset && span.end <= attrLoc.endOffset
           );
+          if (attrSpans.length !== 1) continue;
           ops.push({
             start: attrLoc.startOffset,
             end: attrLoc.endOffset,
             text: `${name}=${value}`,
-            mapped: name === '.selected' ? generatedText(`${name}=${value}`) : joinText(
+            mapped: isOptionSelected ? generatedText(`${name}=${value}`) : joinText(
               generatedText(`${name}=`),
               sliceText(input, attrSpans[0]!.start, attrSpans.at(-1)!.end)
             ),
@@ -528,7 +540,8 @@ function transformBody(
         isCustomElementTag(node.nodeName) &&
         !VOID_TAGS.has(node.nodeName) &&
         isEmpty(node) &&
-        loc?.endTag
+        loc?.endTag &&
+        resolveElementImport(node.nodeName, ctx.fromFile)
       ) {
         const inner = source.slice(
           loc.startTag?.endOffset ?? loc.startOffset,
@@ -548,6 +561,57 @@ function transformBody(
   }
 
   walk(ast.childNodes);
+
+  // Recursively compile nested Lit `html` tagged templates inside `${...}` spans
+  // so event hydration, child tags, renderLight, boolean attrs, icons, and fragments
+  // behave identically inside standard JS control flow (`? :`, `when()`, `.map()`, `repeat()`).
+  const EXPR_PREFIX = 'const __expression = (';
+  for (const span of spans) {
+    if (ops.some((op) => span.start >= op.start && span.end <= op.end)) continue;
+    if (!/\bhtml\s*`/.test(span.expression)) continue;
+    const exprAst = parseModule(`${EXPR_PREFIX}${span.expression}\n);`, 'expression.ts');
+    const exprOffset = span.start + 2;
+    const visitExpr = (node: ts.Node): void => {
+      if (
+        ts.isTaggedTemplateExpression(node) &&
+        ts.isIdentifier(node.tag) &&
+        node.tag.text === 'html'
+      ) {
+        const tplStart = node.template.getStart(exprAst) - EXPR_PREFIX.length + 1;
+        const tplEnd = node.template.getEnd() - EXPR_PREFIX.length - 1;
+        if (
+          tplStart >= 1 &&
+          tplEnd >= tplStart &&
+          span.expression[tplStart - 1] === '`' &&
+          span.expression[tplEnd] === '`'
+        ) {
+          const innerSource = span.expression.slice(tplStart, tplEnd);
+          const absStart = exprOffset + tplStart;
+          const absEnd = exprOffset + tplEnd;
+          const nested = transformBody(
+            innerSource,
+            kind,
+            ctx,
+            fromFile,
+            sliceText(input, absStart, absEnd),
+            true
+          );
+          if (nested.html !== innerSource) {
+            ops.push({
+              start: absStart,
+              end: absEnd,
+              text: nested.html,
+              mapped: nested.mapped,
+            });
+          }
+          return;
+        }
+      }
+      ts.forEachChild(node, visitExpr);
+    };
+    ts.forEachChild(exprAst, visitExpr);
+  }
+
   ops.sort((a, b) => a.start - b.start);
   const ms = new MagicString(source);
   const mapOps = [...ops];
@@ -555,10 +619,11 @@ function transformBody(
     if (op.start === op.end) ms.appendLeft(op.start, op.text);
     else ms.overwrite(op.start, op.end, op.text);
   }
-  // Escape only literal source text, never JS expressions or generated nested templates.
+  // Escape only literal source text in outer HTML files, never JS expressions or nested JS templates.
   let cursor = 0;
   const protectedSpans = [...spans, ...ops].sort((a, b) => a.start - b.start);
   function escapeRange(start: number, end: number): void {
+    if (isNestedTemplate) return;
     for (let i = start; i < end; i++) {
       if (source[i] === '\\' && source.slice(i + 1, i + 3) === '${') {
         ms.overwrite(i, i + 3, '\\${');
@@ -594,6 +659,7 @@ function transformBody(
     icons: ctx.icons,
     needsRepeat: ctx.needsRepeat,
     hasEvents: ctx.hasEvents,
+    hasPropertyBindings: ctx.hasPropertyBindings,
     ms,
     mapped,
   };
@@ -678,6 +744,7 @@ function compileHtmlInternal(source: string, options: CompileOptions): CompiledH
     icons,
     needsRepeat,
     hasEvents,
+    hasPropertyBindings,
     ms,
     mapped,
   } = transformBody(source, kind, undefined, file);
@@ -686,22 +753,24 @@ function compileHtmlInternal(source: string, options: CompileOptions): CompiledH
     (key) => !iconIdents.has(key)
   );
   const eventBindings = hasEvents;
-  const compilerHydrate = eventBindings || Boolean(options.hasActions);
+  const compilerHydrate = eventBindings || hasPropertyBindings || Boolean(options.hasActions);
   const hydrate = options.hydrateOverride ?? compilerHydrate;
   const tagName = kind === 'component' ? tagFromModuleId(file) : tagFromPageFile(file, kind);
   const className = `Generated${classNameFromTag(tagName) || 'Element'}`;
   const baseClass = kind === 'layout' ? 'LithonoLayout' : 'LithonoPage';
 
-  const needsNothing = body.includes('nothing');
-  const needsNoChange = kind === 'layout';
-  const needsRenderLight = body.includes('renderLight');
+  const helpers = collectLitHelpers(body);
+  const needsNothing = helpers.core.has('nothing');
+  const needsNoChange = kind === 'layout' || helpers.core.has('noChange');
+  const needsRenderLight = helpers.core.has('renderLight');
+  const directives = new Set(helpers.directives);
+  if (needsRepeat) directives.add('repeat');
   const clientImports = [
     'html',
     ...(needsNothing ? ['nothing'] : []),
     ...(needsNoChange ? ['noChange'] : []),
-    ...(needsRepeat ? ['repeat'] : []),
     ...(needsRenderLight ? ['renderLight'] : []),
-    ...(body.includes('unsafeHTML') ? ['unsafeHTML'] : []),
+    ...[...directives].sort(),
     kind === 'layout' ? 'LithonoLayout' : 'LithonoPage',
     'redefineCustomElement',
   ];
@@ -776,6 +845,7 @@ redefineCustomElement(tagName, ${className});
         ? [`explicit hydrate = ${options.hydrateOverride}`]
         : [
             ...(eventBindings ? ['event bindings'] : []),
+            ...(hasPropertyBindings ? ['property bindings'] : []),
             ...(options.hasActions ? ['exported actions'] : []),
             ...(!compilerHydrate ? ['static template'] : []),
           ],
@@ -802,28 +872,35 @@ export function compileComponentRender(
   renderMethod: string;
   imports: string[];
   childTags: string[];
+  fragmentStyles: string[];
   mappedRender: MappedText;
 } {
   const {
     html: body,
+    fragmentStyles,
     childTags,
     icons,
     needsRepeat,
     mapped,
   } = transformBody(source, 'component', undefined, file);
-  const needsNothing = body.includes('nothing');
-  const needsRenderLight = body.includes('renderLight');
+  const helpers = collectLitHelpers(body);
+  const coreLit = [
+    'html',
+    ...(helpers.core.has('nothing') ? ['nothing'] : []),
+    ...(helpers.core.has('noChange') ? ['noChange'] : []),
+  ];
+  const needsRenderLight = helpers.core.has('renderLight');
+  const directives = new Set(helpers.directives);
+  if (needsRepeat) directives.add('repeat');
   const tagName = tagFromModuleId(file);
   const childTagList = [...childTags].filter((tag) => tag !== tagName);
-  const imports = [`import { html${needsNothing ? ', nothing' : ''} } from 'lit';`];
-  if (needsRepeat) {
-    imports.push(`import { repeat } from 'lit/directives/repeat.js';`);
+  const imports = [`import { ${coreLit.join(', ')} } from 'lit';`];
+  for (const directive of [...directives].sort()) {
+    const mod = LIT_DIRECTIVE_MODULES[directive];
+    if (mod) imports.push(`import { ${directive} } from '${mod}';`);
   }
   if (needsRenderLight) {
     imports.push(`import { renderLight } from 'lithono/client';`);
-  }
-  if (body.includes('unsafeHTML')) {
-    imports.push(`import { unsafeHTML } from 'lit/directives/unsafe-html.js';`);
   }
   for (const tag of childTagList) {
     const spec = resolveElementImport(tag, file);
@@ -845,6 +922,7 @@ export function compileComponentRender(
       generatedText('`; }')
     ),
     childTags: childTagList,
+    fragmentStyles: [...fragmentStyles],
   };
 }
 

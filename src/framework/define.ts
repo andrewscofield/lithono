@@ -156,7 +156,34 @@ export class HttpError extends Error {
   }
 }
 
+/** Validate a user-supplied return path (e.g. `?next=...`) as a safe local absolute path. */
+export function safeRedirectPath(value: string | null | undefined, fallback = '/'): string {
+  if (
+    !value ||
+    !value.startsWith('/') ||
+    value.startsWith('//') ||
+    /[\\\u0000-\u0020]/.test(value)
+  ) {
+    return fallback;
+  }
+  try {
+    const url = new URL(value, 'https://local.invalid');
+    return url.origin === 'https://local.invalid'
+      ? `${url.pathname}${url.search}${url.hash}`
+      : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function redirect(location: string, status = 303): never {
+  if (/[\r\n\u0000]/.test(location)) {
+    throw new Error('Lithono: redirect location must not contain control characters');
+  }
+  const trimmed = location.trim();
+  if (/^[a-z][a-z\d+.-]*:/i.test(trimmed) && !/^https?:/i.test(trimmed)) {
+    throw new Error(`Lithono: unsafe redirect protocol in "${location}"`);
+  }
   throw new Response(null, {
     status,
     headers: { Location: location },

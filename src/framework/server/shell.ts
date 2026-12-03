@@ -5,6 +5,7 @@ import type { ResolvedAssets } from './assets.ts';
 import { productionDocument } from './production.ts';
 import {
   DEFAULT_APP_HTML,
+  cssForStyleTag,
   documentDataAndScripts,
   escapeHtml,
   loadAppHtml,
@@ -31,7 +32,7 @@ function headMarkup(
           return style.text;
         }).join('\n')
       : readCssFiles(inlineHrefs);
-    if (routeCss.trim()) styles.push(`  <style data-lithono-css>${routeCss}</style>`);
+    if (routeCss.trim()) styles.push(`  <style data-lithono-css>${cssForStyleTag(routeCss)}</style>`);
   }
   for (const href of assets.stylesheets.filter((href) => inline === 'none' || linked.has(href))) {
     styles.push(`  <link rel="stylesheet" href="${escapeHtml(href)}">`);
@@ -71,6 +72,8 @@ export function streamPageResponse(
   const documentAssets = enhanced ? assets : { ...assets, modulePreloads: [], scripts: [] };
 
   c.header('Content-Type', 'text/html; charset=utf-8');
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('Vary', 'Accept, X-Lithono-Revalidate');
 
   return stream(c, async (s) => {
     const withLang = envelope.replaceAll('{{lang}}', escapeHtml(lang));

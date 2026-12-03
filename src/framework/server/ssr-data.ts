@@ -16,14 +16,23 @@ function createSsrStore(): AsyncStore<Partial<LithonoData>> {
       };
     }
   ).process?.getBuiltinModule;
-  const Als = getBuiltin?.('node:async_hooks')?.AsyncLocalStorage;
+  const Als =
+    getBuiltin?.('node:async_hooks')?.AsyncLocalStorage ??
+    (globalThis as { AsyncLocalStorage?: new <T>() => AsyncStore<T> }).AsyncLocalStorage;
   if (Als) {
     return new Als<Partial<LithonoData>>();
   }
   const stack: Array<Partial<LithonoData>> = [];
+  let warnedConcurrency = false;
   return {
     getStore: () => stack.at(-1),
     run<R>(data: Partial<LithonoData>, fn: () => R): R {
+      if (stack.length > 0 && !warnedConcurrency) {
+        warnedConcurrency = true;
+        console.warn(
+          'Lithono: AsyncLocalStorage is unavailable in this runtime; concurrent async SSR requests cannot isolate per-request data. Enable nodejs_als / nodejs_compat.'
+        );
+      }
       stack.push(data);
       const cleanup = () => {
         const idx = stack.lastIndexOf(data);
