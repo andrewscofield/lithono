@@ -11,6 +11,11 @@ import {
   parseZoom,
   visualSummaryMarkdown,
 } from '../src/lib/visual-guide-model.ts';
+import {
+  componentGuideSummaryMarkdown,
+  parseComponentGuideFenceMeta,
+  parseComponentShape,
+} from '../src/lib/component-guide-model.ts';
 import { buildDocumentation } from '../tools/documentation.ts';
 import { checkProjectConventions } from '../src/framework/cli/check-conventions.ts';
 
@@ -51,9 +56,20 @@ test('buildDocumentation renders lithono-visual fences safely into HTML and pros
   const components = articles.find((a) => a.id === 'components');
   assert.ok(components);
   assert.match(components.html, /<lithono-visual-guide[^>]*focus="component"[^>]*compact/);
+  assert.match(components.html, /<lithono-component-guide[^>]*shape="trio"[^>]*compact/);
   assert.match(components.html, /class="lvg-noscript"/);
+  assert.match(components.html, /class="lcg-noscript"/);
   assert.doesNotMatch(components.markdown, /```lithono-visual/);
+  assert.doesNotMatch(components.markdown, /```lithono-component-visual/);
   assert.match(components.markdown, /Visual architecture \(Component Trio\)/);
+  assert.match(components.markdown, /Component compilation \(Full Component Trio\)/);
+
+  assert.equal(parseComponentShape('html-only'), 'html-only');
+  assert.equal(parseComponentShape('invalid'), 'trio');
+  const compCfg = parseComponentGuideFenceMeta('shape="single-ts" compact');
+  assert.equal(compCfg.shape, 'single-ts');
+  assert.equal(compCfg.compact, true);
+  assert.match(componentGuideSummaryMarkdown(compCfg), /Standard Lit \.ts Component/);
 
   const rendering = articles.find((a) => a.id === 'rendering');
   assert.ok(rendering);
@@ -65,6 +81,7 @@ test('new visual-guide files pass convention checks with zero warnings', () => {
     (w) =>
       w.file.includes('lithono-visual-guide') ||
       w.file.includes('lithono-visual-files') ||
+      w.file.includes('lithono-component-guide') ||
       w.file.includes('docs/visual-guide')
   );
   assert.deepEqual(warnings, []);

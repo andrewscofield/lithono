@@ -22,6 +22,15 @@
     layers="${data.layers}"
   ></lithono-visual-guide>
 
+  <section class="visual-guide-legend" id="how-components-compile">
+    <h2>How all 3 component shapes become a Web Component</h2>
+    <p class="docs-lead">
+      Whether you write a full trio (<code>.ts + .html + .css</code>), a single-file Lit <code>.ts</code> element,
+      or an HTML+CSS-only component, Lithono compiles every one into a real Light-DOM <code>LithonoElement</code>.
+    </p>
+    <lithono-component-guide shape="trio"></lithono-component-guide>
+  </section>
+
   <section class="visual-guide-legend">
     <h2>Quick mental model</h2>
     <div class="visual-guide-cards">
@@ -35,9 +44,9 @@
       <div class="visual-guide-card">
         <h3>2. Server-only vs. browser islands</h3>
         <p>
-          <code>layout.ts</code> and <code>page.ts</code> stay on the server. HTML/CSS fragments like
-          <code>&lt;book-badge&gt;</code> inline with zero JS. Only interactive trios like
-          <code>&lt;stock-counter&gt;</code> ship client JavaScript.
+          <code>layout.ts</code> and <code>page.ts</code> stay on the server. HTML+CSS-only components like
+          <code>&lt;book-badge&gt;</code> compile to Light-DOM web components with zero JS. Only interactive elements
+          like <code>&lt;stock-counter&gt;</code> ship client JavaScript.
         </p>
       </div>
       <div class="visual-guide-card">

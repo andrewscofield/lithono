@@ -56,6 +56,9 @@ Every component under `src/components/**/<tag>/` is a real web component, and yo
 - **Single-file `.ts` (+ optional `.css`):** Omit `<tag>.html` and write a normal Lit ``render() { return html`...`; }`` method directly in `.ts`. Lithono leaves your `render()` untouched while still registering the tag from the filename and collecting any adjacent `.css` file.
 - **HTML + CSS only (no `.ts`):** Omit `<tag>.ts` and read attributes with `${this.label}` in `<tag>.html`. Lithono auto-generates a Light-DOM `LithonoElement` with `static hydrate = false` so it renders on the server with zero client JS.
 
+```lithono-component-visual shape="trio" compact
+```
+
 ```lithono-visual zoom="blueprint" focus="component" compact
 ```
 

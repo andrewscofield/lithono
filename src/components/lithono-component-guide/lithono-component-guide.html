@@ -1,0 +1,106 @@
+<section
+  class="${classMap({ 'lcg': true, 'lcg--compact': this.compact })}"
+  aria-label="Interactive guide: how all three Lithono component shapes compile to a Light-DOM Web Component"
+>
+  <div class="lcg-header">
+    <div class="lcg-tabs" role="tablist" aria-label="Choose a component shape">
+      ${this.shapeOrder.map(
+        (id) => html`
+          <button
+            type="button"
+            role="tab"
+            class="${classMap({ 'lcg-tab': true, 'is-active': this.safeShape === id })}"
+            aria-selected="${this.safeShape === id ? 'true' : 'false'}"
+            @click="${() => this.selectShape(id)}"
+          >
+            <span class="lcg-tab-num">${this.shapes[id].stepNumber}</span>
+            <span>${this.shapes[id].tabLabel}</span>
+          </button>
+        `
+      )}
+    </div>
+    <span class="${classMap({ 'lcg-badge': true, [`lcg-badge--${this.current.jsTone}`]: true })}">
+      ${this.current.jsBadge}
+    </span>
+  </div>
+
+  <div class="lcg-summary">
+    <div>
+      <strong>${this.current.title}</strong>
+      <span class="lcg-sep" aria-hidden="true">·</span>
+      <span>${this.current.subtitle}</span>
+    </div>
+    <code class="lcg-folder">${this.current.folder}</code>
+  </div>
+
+  <div class="lcg-pipeline">
+    <div class="lcg-col lcg-col--source">
+      <div class="lcg-col-head">
+        <span class="lcg-col-step">1. You write</span>
+        <span class="lcg-col-count">${this.current.files.length} files</span>
+      </div>
+
+      <div class="lcg-files">
+        ${this.current.files.map(
+          (file) => html`
+            <div class="lcg-file lcg-file--${file.layer}">
+              <div class="lcg-file-head">
+                <span class="lcg-layer-pill lcg-layer-pill--${file.layer}">${this.layerLabel(file.layer)}</span>
+                <strong class="lcg-file-name">${file.name}</strong>
+              </div>
+              <p class="lcg-file-role">${file.role}</p>
+              <pre class="lcg-code"><code>${file.lines.join('\n')}</code></pre>
+            </div>
+          `
+        )}
+      </div>
+    </div>
+
+    <div class="lcg-arrow" aria-hidden="true">→</div>
+
+    <div class="lcg-col lcg-col--compile">
+      <div class="lcg-col-head">
+        <span class="lcg-col-step">2. Lithono compiles</span>
+        <span class="lcg-col-count">Vite plugin</span>
+      </div>
+
+      <ol class="lcg-steps">
+        ${this.current.steps.map(
+          (step) => html`
+            <li class="lcg-step lcg-step--${step.tone}">
+              <strong>${step.title}</strong>
+              <p>${step.detail}</p>
+            </li>
+          `
+        )}
+      </ol>
+
+      <p class="lcg-when">
+        <strong>Best for:</strong> ${this.current.whenToUse}
+      </p>
+    </div>
+
+    <div class="lcg-arrow" aria-hidden="true">→</div>
+
+    <div class="lcg-col lcg-col--output">
+      <div class="lcg-col-head">
+        <span class="lcg-col-step">3. Real Web Component</span>
+        <code>&lt;${this.current.tagName}&gt;</code>
+      </div>
+
+      <div class="lcg-output-card">
+        <p class="lcg-output-label">${this.current.compiledTitle}</p>
+        <pre class="lcg-code"><code>${this.current.compiledLines.join('\n')}</code></pre>
+      </div>
+
+      <div class="lcg-dom-card">
+        <p class="lcg-output-label">Rendered Light-DOM HTML</p>
+        <pre class="lcg-code lcg-code--dom"><code>${this.current.domPreview.join('\n')}</code></pre>
+      </div>
+    </div>
+  </div>
+
+  <footer class="lcg-footer">
+    <strong>Same destination:</strong> All three shapes register a real Light-DOM <code>LithonoElement</code>, collect sibling <code>.css</code> automatically, work in any nested <code>src/components/**</code> folder, and require globally unique tag names.
+  </footer>
+</section>

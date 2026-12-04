@@ -17,6 +17,10 @@ import {
   parseVisualFenceMeta,
   visualSummaryMarkdown,
 } from '../src/lib/visual-guide-model.ts';
+import {
+  componentGuideSummaryMarkdown,
+  parseComponentGuideFenceMeta,
+} from '../src/lib/component-guide-model.ts';
 import type { DocArticle, DocGroup, DocHeading } from '../src/lib/documentation.ts';
 
 export const documentationSections = ['Get started', 'Learn Lithono', 'Guides', 'Coming from…', 'Styling', 'API reference'];
@@ -79,6 +83,19 @@ export async function buildDocumentation(root: string, watch: (file: string) => 
         );
         continue;
       }
+      if (node.lang === 'lithono-component-visual') {
+        const cfg = parseComponentGuideFenceMeta(node.meta);
+        const attrs = [
+          `shape="${escapeHtml(cfg.shape)}"`,
+          ...(cfg.compact ? ['compact'] : []),
+        ].join(' ');
+        const fallbackText = componentGuideSummaryMarkdown(cfg).replace(/^>\s*/, '').replace(/\*\*/g, '');
+        codeBlocks.set(
+          node,
+          `<lithono-component-guide ${attrs}><p class="lcg-noscript">${escapeHtml(fallbackText)}</p></lithono-component-guide>`
+        );
+        continue;
+      }
       const include = node.meta?.match(/source="([^"]+)"/)?.[1];
       if (include) {
         // Fixed author-time paths, never request input. Keep secrets and private modules out.
@@ -112,12 +129,14 @@ export async function buildDocumentation(root: string, watch: (file: string) => 
     markdownTree.children = markdownTree.children.filter(node => node.type !== 'yaml');
     // Preserve the authored Markdown, expanding source fences and visual widgets for machine readers.
     let markdown = source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
-    for (const node of codes.filter(node => node.lang === 'lithono-visual' || node.meta?.includes('source=') || node.meta?.includes('generated='))) {
+    for (const node of codes.filter(node => node.lang === 'lithono-visual' || node.lang === 'lithono-component-visual' || node.meta?.includes('source=') || node.meta?.includes('generated='))) {
       const start = node.position!.start.offset!;
       const end = node.position!.end.offset!;
       const original = source.slice(start, end);
       if (node.lang === 'lithono-visual') {
         markdown = markdown.replace(original, visualSummaryMarkdown(parseVisualFenceMeta(node.meta)));
+      } else if (node.lang === 'lithono-component-visual') {
+        markdown = markdown.replace(original, componentGuideSummaryMarkdown(parseComponentGuideFenceMeta(node.meta)));
       } else {
         markdown = markdown.replace(original, `\`\`\`${node.lang ?? ''}\n${node.value}\n\`\`\``);
       }

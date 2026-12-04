@@ -76,6 +76,12 @@
     },
     {
       "kind": "javascript-module",
+      "path": "src/components/lithono-component-guide/lithono-component-guide.ts",
+      "declarations": [],
+      "exports": []
+    },
+    {
+      "kind": "javascript-module",
       "path": "src/components/lithono-visual-files/lithono-visual-files.ts",
       "declarations": [],
       "exports": []
