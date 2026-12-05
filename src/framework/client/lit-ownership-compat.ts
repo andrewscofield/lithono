@@ -6,6 +6,7 @@ import type { ElementRenderer, RenderInfo } from '@lit-labs/ssr';
 import { Directive, directive, type DirectiveResult } from 'lit/directive.js';
 import { getDirectiveClass } from 'lit/directive-helpers.js';
 import { renderLight as labsRenderLight, isRenderLightDirective } from '@lit-labs/ssr-client/directives/render-light.js';
+import { regionEndAt } from './region-content.ts';
 
 // Compatibility boundary: SSR recognizes the labs directive's inherited static
 // identity. Use public directive helpers, never patch the labs prototype or Lit
@@ -46,16 +47,28 @@ export function hydrateOwned(value: unknown, container: HTMLElement | DocumentFr
   // HTML parsing drops empty text nodes. Lit's primitive hydration path adopts
   // start.nextSibling as its text leaf, so an initially empty string would
   // otherwise adopt (and later overwrite) the closing comment itself.
-  const emptyParts = document.createTreeWalker(container, NodeFilter.SHOW_COMMENT);
-  let node: Node | null;
-  while ((node = emptyParts.nextNode())) {
-    if ((node as Comment).data === 'lit-part' && node.nextSibling?.nodeType === Node.COMMENT_NODE
-        && (node.nextSibling as Comment).data === '/lit-part') {
-      node.parentNode!.insertBefore(document.createTextNode(''), node.nextSibling);
-    }
-  }
   const previous = hiddenMarkers;
   const markers: NonNullable<typeof hiddenMarkers> = [];
+  // Parent hydration may run after several independent SSR roots have arrived.
+  // Hide their part markers from this walk, including markers at the top level.
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_COMMENT);
+  let end: Comment | undefined;
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    const marker = node as Comment;
+    if (end) {
+      if (marker === end) end = undefined;
+      else if (/^\/?lit-(part|node)/.test(marker.data)) {
+        markers.push({ marker, text: marker.data });
+        marker.data = 'lithono-stream-part';
+      }
+    } else if (marker.data === 'lit-part' && marker.nextSibling?.nodeType === Node.COMMENT_NODE
+        && (marker.nextSibling as Comment).data === '/lit-part') {
+      marker.parentNode!.insertBefore(document.createTextNode(''), marker.nextSibling);
+    } else if (marker.data === 'lithono-region') {
+      end = regionEndAt(marker);
+    }
+  }
   hiddenMarkers = markers;
   try { hydrate(value, container, options); }
   finally {

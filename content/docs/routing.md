@@ -54,7 +54,7 @@ Modified clicks, external URLs, downloads, explicit targets, and native opt-outs
 
 On a hydrated page, a query change can refresh loader data in place rather than replace the form or page. That is important for inventory filters and unsaved edits. Use [URL contracts](/docs/url-state) to coordinate components that share linkable view state.
 
-Cross-route navigation fetches server HTML. Hydrated same-page refreshes use JSON loader projections. This is not an RSC payload or a new general-purpose streaming transport.
+Cross-route navigation commits the server-rendered shell. Hydrated same-page refreshes apply loader data to the existing outlet. Both can consume progressive regions. See [rendering](/docs/rendering).
 
 ## Opt into document navigation
 

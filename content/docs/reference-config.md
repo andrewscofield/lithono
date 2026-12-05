@@ -47,8 +47,8 @@ Each entry has an `import` package specifier, `@/` source path, or project-root-
 
 | Import | Purpose |
 | --- | --- |
-| `lithono` | Route/action contracts, HTTP helpers, schema types, selected template helpers |
-| `lithono/client` | Component classes, controllers, contexts, forms, URL state, navigation |
+| `lithono` | Route/action contracts, HTTP helpers, schema types, streaming producers and regions, selected template helpers |
+| `lithono/client` | Component classes, controllers, contexts, forms, URL state, navigation, streamed value subscriptions |
 | `lithono/client/bootstrap` | Framework browser startup integration |
 | `lithono/server` | Hono application creation and server integration |
 | `lithono/config` | Configuration and adapter selection |

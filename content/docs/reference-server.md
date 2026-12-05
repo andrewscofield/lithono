@@ -84,7 +84,7 @@ These exports describe generated graph/asset integration. Their parameter types 
 
 `discoverRoutes` expects compiled HTML elements plus server exports, not raw source text. Missing layout templates/tags and `prerender: true` throw. Registry loaders can carry `tag` and `clientOnly` metadata; later entries can replace colliding entries subject to client-only precedence. Prefer normal Vite discovery instead of depending on collision behavior.
 
-`streamPageResponse` requires `meta`, `chunks: string[]`, `data: LithonoData`, and resolved `assets` (`bootstrap: string`, `scripts`, `stylesheets`, and `modulePreloads` string arrays, plus optional `linkedStylesheets`). Optional writer fields are `lang = 'en'`, `inline = 'styles'`, `importScript`, and `envelope` (the application document). It writes buffered SSR output. It does not start loaders, progressively resolve templates, discover dependencies, or sanitize arbitrary HTML chunks.
+`streamPageResponse` requires `meta`, `chunks: string[]`, `data: LithonoData`, and resolved `assets` (`bootstrap: string`, `scripts`, `stylesheets`, and `modulePreloads` string arrays, plus optional `linkedStylesheets`). Optional writer fields are `lang = 'en'`, `inline = 'styles'`, `importScript`, and `envelope` (the application document). The route renderer passes optional updates for streamed regions to this writer. See [rendering](/docs/rendering) for the application API.
 
 ## Errors and deployment
 

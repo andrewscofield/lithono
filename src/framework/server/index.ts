@@ -30,7 +30,11 @@ import {
 import { buildElementRegistry, registerServerElements, toPublicModulePath } from './elements.ts';
 import { renderPageTemplate } from './render.ts';
 import { resolvePageAssets } from './assets.ts';
-import { streamPageResponse } from './shell.ts';
+import { extractRegions, regionFrames, type RegionJob } from './regions.ts';
+import type { RegionFrame } from '../streaming.ts';
+import { streamMediaType } from '../streaming.ts';
+import { escapeHtml } from './document.ts';
+import { frameResponse, streamPageResponse } from './shell.ts';
 import { loadElementModules, loadPageModules } from './discover.ts';
 import { productionDocument } from './production.ts';
 import { jsonData, runWithSsrData } from './ssr-data.ts';
@@ -190,14 +194,15 @@ function layoutIdentity(filePath: string): string {
   return path.split('/src/pages/').at(-1)!.replace(/\.(html|ts)$/, '');
 }
 
-async function loadState(route: ResolvedRoute, ctx: RequestContext, options: LithonoAppOptions, failure?: ActionFailureContext) {
+async function loadState(route: ResolvedRoute, ctx: RequestContext, options: LithonoAppOptions, failure?: ActionFailureContext, jobs: RegionJob[] = []) {
   const loaded = await Promise.all([
     ...route.layouts.map((layout) => layout.module.loader?.(ctx)),
     route.page.loader?.(ctx),
   ]);
   const layoutData = jsonData(loaded.slice(0, -1), 'layout loaders');
   return {
-    data: jsonData(loaded.at(-1), 'page loader'), layoutData,
+    data: jsonData(extractRegions(loaded.at(-1), route.page.regions, jobs), 'page loader'), layoutData,
+    ...(jobs.length ? { streamId: crypto.randomUUID() } : {}),
     layouts: route.layouts.map((layout, index) => ({ id: layoutIdentity(layout.filePath), data: layoutData[index] })),
     params: ctx.params, path: ctx.url.pathname, url: ctx.url.href,
     failure: failure ? jsonData(failure, 'action failure') : null,
@@ -205,6 +210,39 @@ async function loadState(route: ResolvedRoute, ctx: RequestContext, options: Lit
     ...(route.page.mcp !== undefined ? { mcp: route.page.mcp } : {}),
     user: jsonData((await options.auth?.publicUser?.(ctx)) ?? null, 'auth.publicUser'),
     session: jsonData((await options.auth?.publicSession?.(ctx)) ?? null, 'auth.publicSession'),
+  };
+}
+
+async function collectRefresh<T>(state: T, updates?: ReturnType<typeof regionFrames>) {
+  if (!updates) return state;
+  const regionUpdates: RegionFrame[] = [];
+  for await (const frame of updates.frames) regionUpdates.push(frame);
+  return { ...state, regionUpdates };
+}
+
+function createRegionRenderer(
+  state: Awaited<ReturnType<typeof loadState>>,
+  registry: ReturnType<typeof buildElementRegistry>,
+  knownTags = new Set<string>()
+) {
+  return async function renderRegion(template: unknown) {
+    const rendered = await runWithSsrData({ ...state, failure: state.failure ?? undefined }, () => renderPageTemplate(template));
+    const added = expandElementTags(rendered.elements).filter(tag => !knownTags.has(tag));
+    for (const tag of added) knownTags.add(tag);
+    const modules: Record<string, string> = {};
+    const styles = new Set<string>();
+    for (const tag of added) {
+      const ctor = customElements.get(tag) as { hydrate?: boolean; lithonoStyles?: string[] } | undefined;
+      for (const style of ctor?.lithonoStyles ?? []) styles.add(style);
+      const entry = registry.get(tag);
+      if (entry && ctor?.hydrate !== false) modules[tag] = toPublicModulePath(entry.id);
+    }
+    const moduleIds = Object.values(modules);
+    if (!moduleIds.length && !styles.size) return rendered.chunks.join('');
+    const assets = resolvePageAssets(moduleIds, registry, [...styles]);
+    const links = assets.stylesheets.map(href => `<link data-lithono-region-style rel="stylesheet" href="${escapeHtml(href)}">`).join('');
+    const imports = moduleIds.length ? `<template data-lithono-modules="${escapeHtml(JSON.stringify(modules))}"></template>` : '';
+    return links + imports + rendered.chunks.join('');
   };
 }
 
@@ -220,13 +258,20 @@ async function renderRoute(
   error?: unknown
 ) {
   const ctx = buildRequestContext(c, params, locals, { error, url: failure ? pageUrlForRevalidate(c) : undefined });
-  const state = await loadState(route, ctx, options, failure);
+  const jobs: RegionJob[] = [];
+  const state = await loadState(route, ctx, options, failure, jobs);
+  const knownTags = new Set<string>();
+  const renderRegion = createRegionRenderer(state, registry, knownTags);
+  const updates = jobs.length ? regionFrames(jobs, c.req.raw.signal, renderRegion) : undefined;
 
   if (c.req.header('X-Lithono-Revalidate') === '1' || (wantsJson(c) && c.req.header('X-Lithono-Revalidate'))) {
     c.header('Vary', 'Accept, X-Lithono-Revalidate');
     c.header('Cache-Control', 'private, no-store');
     c.header('X-Content-Type-Options', 'nosniff');
-    return c.json(state);
+    if (updates && c.req.header('Accept')?.includes(streamMediaType)) {
+      return frameResponse(c, { state }, updates);
+    }
+    return c.json(await collectRefresh(state, updates));
   }
 
   const pageData = state.data;
@@ -261,6 +306,7 @@ async function renderRoute(
     () => renderPageTemplate(template)
   );
   const elementTags = expandElementTags([...rendered.elements, ...collectTemplateTags(route)]);
+  for (const tag of elementTags) knownTags.add(tag);
   const styles = collectStyles(
     route,
     elementTags.map((tag) => {
@@ -272,6 +318,7 @@ async function renderRoute(
   const assets = resolvePageAssets(hydrateModules, registry, styles);
 
   const data: LithonoData = {
+    streamId: state.streamId,
     route: route.pattern,
     path: ctx.url.pathname,
     params,
@@ -301,6 +348,7 @@ async function renderRoute(
   return streamPageResponse(c, {
     meta,
     chunks: rendered.chunks,
+    updates,
     assets,
     lang: options.head?.lang,
     inline: options.inline,
@@ -401,7 +449,10 @@ export function createLithonoApp(options: LithonoAppOptions = {}) {
               trustedOrigins: options.trustedOrigins,
               loaders: async () => {
                 const ctx = buildRequestContext(c, params, locals, { url: pageUrlForRevalidate(c) });
-                return loadState(route, ctx, options);
+                const jobs: RegionJob[] = [];
+                const state = await loadState(route, ctx, options, undefined, jobs);
+                const updates = jobs.length ? regionFrames(jobs, c.req.raw.signal, createRegionRenderer(state, registry)) : undefined;
+                return collectRefresh(state, updates);
               },
             });
             if (dispatched.type === 'failure') {

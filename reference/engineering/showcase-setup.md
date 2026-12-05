@@ -2,8 +2,7 @@
 
 Phases 0–7 provide the shared foundation and all seven showcase applications.
 `/lists` remains the simple shared demo; the homepage links every implemented
-section. SSR currently buffers HTML; it does not progressively stream
-delayed widgets. See the local Phase 1 handoff under ignored `plans/` for query,
+section. Listings, dashboard activity and inventory stock use progressive regions. See the local Phase 1 handoff under ignored `plans/` for query,
 ownership, integration lifecycle, framework fixes and verification details.
 
 ## Local setup

@@ -3,13 +3,11 @@ import { customElement, property, state } from 'lit/decorators.js';
 import { LithonoElement, createUrlState, revalidateUrlState, renderLight } from 'lithono/client';
 import { propertyQuery, propertyHref } from '../../lib/property-query.ts';
 import type { PropertyQuery } from '../../lib/property-query.ts';
-import type { Property } from '../../server/repositories/properties.ts';
 import '../property-map/property-map.ts';
 import './property-filters.css';
 
 export interface ExplorerData {
   query: PropertyQuery;
-  listings: Property[];
   map: { styleUrl?: string; attribution?: string };
   href: string;
   pages: number;
@@ -74,7 +72,7 @@ export class PropertyFilters extends LithonoElement {
   }
   override render() {
     if (!this.data) return html``;
-    const { listings, map, pages } = this.data;
+    const { map, pages } = this.data;
     const href = this.url?.current.href ?? this.data.href;
     const q = this.url?.current.values ?? this.data.query;
     const view = this.view ?? q.view;
@@ -96,7 +94,7 @@ export class PropertyFilters extends LithonoElement {
         <a data-view="map" href=${propertyHref(href, { view: 'map' })} aria-current=${view === 'map' ? 'page' : 'false'}>Map view</a>
       </nav>
       <p role="alert" ?hidden=${!this.error}>${this.error} <a href=${href}>Native search results</a></p>
-      <property-map .active=${view === 'map'} .listings=${listings} .config=${map}>${renderLight()}</property-map>
+      <property-map data-lithono-region="coordinates" .active=${view === 'map'} .config=${map}>${renderLight()}</property-map>
       <nav aria-label="Result pages">
         ${this.data.query.page > 1 ? html`<a href=${propertyHref(href, { page: this.data.query.page - 1 })}>Previous page</a>` : ''}
         ${this.data.query.page < pages ? html`<a href=${propertyHref(href, { page: this.data.query.page + 1 })}>Next page</a>` : ''}

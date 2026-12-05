@@ -61,7 +61,7 @@ Use root-qualified selectors, shared tokens, and deliberate cascade organization
 
 ## Runtime capabilities differ
 
-SvelteKit supports multiple deployment adapters and additional rendering modes. Lithono's current alpha supports buffered Node SSR; Cloudflare and prerendering are not implemented.
+SvelteKit supports multiple deployment adapters and additional rendering modes. Lithono supports Node and Cloudflare SSR, including progressive regions.
 
 The conceptual overlap makes migration approachable, but it does not imply identical serialization, invalidation, streaming, or deployment behavior.
 

@@ -1,5 +1,7 @@
 # Phase 5: production contract and verification
 
+This is the historical Phase 5 contract. Current shell and region streaming behavior is documented in the rendering guide at `/docs/rendering`.
+
 ## Implemented contract
 
 - **Node SSR is the supported deployment path.** `cloudflare()` is an experimental placeholder; configuration rejects Cloudflare and other non-Node adapters explicitly. `prerender: true` throws during route discovery/startup. Static routes are no longer labelled automatically prerendered. No placeholder prerender manifest is emitted by new builds; the exact obsolete empty scaffold from earlier builds is removed on rebuild (unknown/user-authored contents are preserved).

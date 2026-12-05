@@ -38,18 +38,24 @@ export function createProjectRepository(database: DatabaseSync) {
         .all(scope) as unknown as Pick<Project, 'id' | 'name'>[];
     },
     get,
-    snapshot(scope: string, id: string, range: '7' | '30') {
+    activity(scope: string, id: string) {
+      return database.prepare(`SELECT id, message, created_at FROM dashboard_activity
+        WHERE workspace_id = ? AND project_id = ? ORDER BY created_at DESC, id DESC LIMIT 12`)
+        .all(scope, id) as unknown as { id: string; message: string; created_at: number }[];
+    },
+    summary(scope: string, id: string, range: '7' | '30') {
       const project = get(scope, id);
       if (!project) return undefined;
       const milestones = database.prepare(`SELECT id, title, due, status FROM dashboard_milestones
         WHERE workspace_id = ? AND project_id = ? ORDER BY due, id`).all(scope, id) as unknown as Milestone[];
       const metrics = (database.prepare(`SELECT day, completed FROM dashboard_metrics
         WHERE workspace_id = ? AND project_id = ? ORDER BY day DESC LIMIT ?`).all(scope, id, Number(range)) as unknown as { day: string; completed: number }[]).reverse();
-      const activity = database.prepare(`SELECT id, message, created_at FROM dashboard_activity
-        WHERE workspace_id = ? AND project_id = ? ORDER BY created_at DESC, id DESC LIMIT 12`)
-        .all(scope, id) as unknown as { id: string; message: string; created_at: number }[];
-      return { project, milestones, metrics, activity, total: metrics.reduce((n, item) => n + item.completed, 0),
+      return { project, milestones, metrics, total: metrics.reduce((n, item) => n + item.completed, 0),
         done: milestones.filter(item => item.status === 'done').length };
+    },
+    snapshot(scope: string, id: string, range: '7' | '30') {
+      const summary = this.summary(scope, id, range);
+      return summary && { ...summary, activity: this.activity(scope, id) };
     },
     status(scope: string, projectId: string, milestoneId: string, status: Milestone['status']) {
       return transaction(database, () => {

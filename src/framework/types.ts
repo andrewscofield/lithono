@@ -130,6 +130,7 @@ export interface PageModule<
   >,
 > {
   loader?: (ctx: RequestContext) => Promise<TLoaderData> | TLoaderData;
+  regions?: Record<string, import('./streaming.ts').StreamRegion<never>>;
   actions?: TActions;
   meta?: (ctx: { data: TLoaderData; params: Record<string, string>; url: URL }) => PageMeta;
   /** Experimental/unsupported: true is rejected at startup. Use Node SSR. */
@@ -159,6 +160,7 @@ export interface LithonoElementClass {
 }
 
 export interface LithonoData {
+  streamId?: string;
   route: string;
   path: string;
   /** Absolute page URL, including search and hash when supplied by the browser. */

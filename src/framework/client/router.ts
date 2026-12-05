@@ -1,5 +1,8 @@
 import type { LithonoData } from '../types.ts';
-import { applyRevalidate, beginStateRequest, getLithonoData, isStateRequestCurrent, setLithonoData } from './data.ts';
+import { applyRevalidate, beginStateRequest, getLithonoData, isStateRequestCurrent, setLithonoData, readRefresh, stateSignal } from './data.ts';
+
+import { streamMediaType } from '../streaming.ts';
+import { appendRegion, readFrames, isStreamResponse } from './regions.ts';
 
 let navigateRoute: ((href: string, options?: { replace?: boolean; popstate?: boolean }) => Promise<void>) | undefined;
 export function isRouterActive(): boolean { return navigateRoute !== undefined; }
@@ -35,24 +38,33 @@ export function startRouter(enhance: () => void): void {
     const samePage = url.pathname === previous.path && previous.hydrate;
     const stateRequest = beginStateRequest();
     document.documentElement.setAttribute('data-lithono-navigating', '');
+    let updates: ReturnType<typeof readFrames> | undefined;
+    let streamId: string | undefined;
     try {
       const response = await fetch(url, {
-        signal: controller.signal,
-        headers: samePage ? { Accept: 'application/json', 'X-Lithono-Revalidate': '1' } : { Accept: 'text/html' },
+        signal: AbortSignal.any([controller.signal, stateSignal()]),
+        headers: samePage ? { Accept: `${streamMediaType}, application/json`, 'X-Lithono-Revalidate': '1' } : { Accept: `${streamMediaType}, text/html` },
       });
       if (!response.ok) throw new Error(`Navigation failed (${response.status})`);
       if (request !== generation || !isStateRequestCurrent(stateRequest)) return;
-      if (response.redirected && new URL(response.url).pathname !== url.pathname) {
+      if (samePage && response.redirected && new URL(response.url).pathname !== url.pathname) {
         await navigate(response.url, options);
         return;
       }
-      if (samePage && response.headers.get('Content-Type')?.includes('application/json')) {
-        const payload = await response.json();
+      if (samePage && (isStreamResponse(response) || response.headers.get('Content-Type')?.includes('application/json'))) {
+        const commit = await readRefresh(response, url.href, stateRequest);
         if (request !== generation || !isStateRequestCurrent(stateRequest)) return;
         if (!options.popstate) history[options.replace ? 'replaceState' : 'pushState'](history.state, '', url);
-        applyRevalidate({ ...payload, url: url.href }, stateRequest);
+        commit();
       } else {
-        const next = new DOMParser().parseFromString(await response.text(), 'text/html');
+        let source: string;
+        if (isStreamResponse(response)) {
+          updates = readFrames(response, stateSignal());
+          const head = await updates.next();
+          if (head.done || !('shell' in head.value)) throw new Error('Missing route shell');
+          source = head.value.shell;
+        } else source = await response.text();
+        const next = new DOMParser().parseFromString(source, 'text/html');
         const script = next.getElementById('__LITHONO_DATA__');
         if (!script?.textContent) throw new Error('Destination is not a Lithono document');
         const data = JSON.parse(script.textContent) as LithonoData;
@@ -78,7 +90,8 @@ export function startRouter(enhance: () => void): void {
           }
         }
         if (!options.popstate) history[options.replace ? 'replaceState' : 'pushState'](history.state, '', destination);
-        setLithonoData(data);
+        streamId = data.streamId;
+        setLithonoData(data, stateRequest);
         const fragment = document.createElement('template');
         // setHTMLUnsafe parses declarative shadow roots before custom elements upgrade.
         const container = document.createElement('div');
@@ -97,7 +110,7 @@ export function startRouter(enhance: () => void): void {
         document.head.querySelector('meta[name="description"]')?.remove();
         if (description) document.head.append(document.importNode(description, true));
         enhance();
-        applyRevalidate(data);
+        applyRevalidate(data, stateRequest);
       }
       announce();
       committedHref = location.href;
@@ -117,8 +130,15 @@ export function startRouter(enhance: () => void): void {
         if (url.hash) target?.scrollIntoView();
         else window.scrollTo(0, 0);
       }
+      if (updates && streamId) {
+        document.documentElement.removeAttribute('data-lithono-navigating');
+        for await (const frame of updates) {
+          if (!isStateRequestCurrent(stateRequest)) break;
+          if ('region' in frame) appendRegion(streamId, frame);
+        }
+      }
     } catch (error) {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && isStateRequestCurrent(stateRequest)) {
         document.dispatchEvent(new CustomEvent('lithono:navigation-error', { detail: { error, href } }));
         let notice = document.getElementById('lithono-navigation-error');
         if (!notice) {
@@ -132,6 +152,7 @@ export function startRouter(enhance: () => void): void {
         notice.querySelector('a')!.setAttribute('data-lithono-native', '');
       }
     } finally {
+      await updates?.return(undefined);
       if (request === generation) {
         document.documentElement.removeAttribute('data-lithono-navigating');
         pending = undefined;

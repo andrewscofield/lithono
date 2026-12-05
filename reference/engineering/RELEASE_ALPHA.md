@@ -1,5 +1,7 @@
 # Lithono 0.1.0-alpha.1 — local release record
 
+This record describes the October alpha. Current shell and region streaming behavior is documented in the rendering guide at `/docs/rendering`.
+
 Completed October 10, 2026. This records a locally verified public-alpha candidate. Nothing has been published, deployed publicly, or committed by the implementation session.
 
 ## Demo integration follow-up — October 13, 2026

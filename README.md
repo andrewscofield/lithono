@@ -2,7 +2,7 @@
 
 **A Lit-first, server-first application framework for web components.** Native navigation and forms, explicit server data, light-DOM-first composition, opt-in URL-backed view state, and readable modern JavaScript/CSS.
 
-The repository now prepares **`0.1.0-alpha.1`**. This is a locally verified alpha, not a published npm release. Node buffered SSR is the supported deployment target.
+The local packages in this checkout use version **`0.1.0`**. Routes can send a rendered layout and page shell as soon as ordinary loaders finish, then deliver HTML or structured values through the same response. The [streaming guide](content/docs/rendering.md) covers direct visits, client navigation, refreshes, and per-region batch wrappers.
 
 ## Work on the framework
 
@@ -89,13 +89,14 @@ pnpm serve
 
 Deploy both output trees (`dist/client` and `dist/server`) with the application's runtime dependencies. The document, manifest, and processed CSS are resolved at build time; production does not require the source checkout. `hydrate = false` disables page hydration; reading pages still participate in shared client navigation.
 
-JavaScript and CSS are not minified. The `styles` CSS policy inlines whole-route sheets once; `none` emits stylesheet links. `critical` and `all` are compatibility aliases, not critical-CSS extraction. Lit-readable dependencies retain development diagnostics. Cloudflare and prerender requests fail explicitly because those capabilities are not implemented.
+JavaScript and CSS are not minified. The `styles` CSS policy inlines whole-route sheets once; `none` emits stylesheet links. `critical` and `all` are compatibility aliases, not critical-CSS extraction. Lit-readable dependencies retain development diagnostics. The deployment guide covers the Node and edge adapters.
 
 ## Documentation
 
 - Open `/docs` in the running application for the searchable documentation site.
 - [Documentation introduction](content/docs/introduction.md)
 - [Installation](content/docs/installation.md)
+- [Shell and page streaming](content/docs/rendering.md)
 - [Chapter House application](content/docs/bookstore.md)
 - [WebMCP and AI agent tools](content/docs/webmcp.md)
 - [Documentation authoring](reference/documentation-authoring.md)

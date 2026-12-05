@@ -1,15 +1,18 @@
 import { html } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import { LithonoElement } from 'lithono/client';
+import { LithonoElement, subscribeValues } from 'lithono/client';
 import type { Map as LibreMap, Marker } from 'maplibre-gl';
 import type { Property } from '../../server/repositories/properties.ts';
+
+export type MapPoint = Pick<Property, 'id' | 'address' | 'latitude' | 'longitude'>;
 
 @customElement('property-map')
 export class PropertyMap extends LithonoElement {
   static root = 'light' as const;
   static hydrate = true;
   @property({ type: Boolean }) active = false;
-  @property({ attribute: false }) listings: Property[] = [];
+  @state() private listings: MapPoint[] = [];
+  private unsubscribe?: () => void;
   @property({ attribute: false }) config: { styleUrl?: string; attribution?: string } = {};
   @state() private status = 'Map loading…';
   private map?: LibreMap;
@@ -19,9 +22,13 @@ export class PropertyMap extends LithonoElement {
   private sdk?: typeof import('maplibre-gl');
   override connectedCallback() {
     super.connectedCallback();
+    if (typeof window !== 'undefined') {
+      this.unsubscribe = subscribeValues<MapPoint>(this, point => { this.listings = [...this.listings, point]; }, () => { this.listings = []; });
+    }
     this.requestUpdate();
   }
   override disconnectedCallback() {
+    this.unsubscribe?.();
     ++this.generation;
     this.loading = false;
     this.markers.forEach(marker => marker.remove());

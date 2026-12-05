@@ -15,7 +15,7 @@ Import these helpers from `lithono/client`. Prefer native links/forms and the ge
 | `replace` | `false`; replace the current history entry instead of pushing |
 | `popstate` | `false`; router history-restoration bookkeeping; normally leave this to the router |
 
-External origins, or calls before router startup, use `location.assign`/`location.replace`. With the router active, same-origin route transitions fetch a complete destination HTML document. A same-path hydrated page can instead receive a JSON loader refresh. Navigation is buffered, not progressive content streaming.
+External origins, or calls before router startup, use `location.assign`/`location.replace`. The router requests the destination shell and applies streamed HTML or values as they arrive. A same-path hydrated page retains its outlet while its loader data and regions refresh.
 
 The router retains common layouts by module identity, replaces the changed outlet, loads required components, adds route CSS, and updates title/description on HTML transitions. Snapshot-only refresh does not recompute the browser document title. Full route transitions focus the hash target or `#main-content` and scroll; Back/Forward restores recorded positions when available. Keep a focusable main target in your shell.
 
@@ -31,6 +31,12 @@ Ordinary same-origin links and GET forms are eligible for router enhancement. Do
 | `data-lithono-navigating` | Present on the root HTML element while the latest router request is pending |
 
 Superseded navigation aborts are silent. Other router failures leave the existing view and show an alert with a native retry link. The active-router `navigate()` path catches these failures and reports them through the error event/UI; awaiting it is not a guarantee that a transition succeeded. Network operations outside this path can still reject normally.
+
+## Streamed region updates
+
+`subscribeValues<T>(element, onValue, onReset?)` connects the owner of a value region. The function synchronously drains values queued before registration in yield order and returns an unsubscribe function. Subscribe when the element connects and unsubscribe when it disconnects. The optional reset callback lets an active subscriber clear old data when the first frame from a new response reaches its target.
+
+The target dispatches a bubbling `lithono:region` event after applying a frame. Its `detail.type` is `html`, `value`, `done`, or `error`. Read `data-stream-status` on the target to distinguish `loading`, `done`, and `error`. A region can finish while another is still loading. See the [list and map example](/docs/rendering#streaming-a-list-and-a-map).
 
 ## Snapshot reads
 

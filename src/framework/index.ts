@@ -1,3 +1,5 @@
+export { defer, streamValues, htmlRegion, valueRegion } from './streaming.ts';
+export type { StreamSource, StreamRegion } from './streaming.ts';
 export { html, nothing } from 'lit';
 export { unsafeHTML } from 'lit/directives/unsafe-html.js';
 export { renderLight } from './client/render-light.ts';

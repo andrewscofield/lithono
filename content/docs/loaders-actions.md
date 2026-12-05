@@ -24,6 +24,8 @@ Loader arguments include `request`, `url`, `params`, the Hono context `c`, and a
 
 Return serializable data deliberately. Do not return a database connection, class instance, provider client, or raw account record containing private fields. The projection may be serialized into the document or sent in a loader refresh response.
 
+For a slow query or a long list, a page loader can return `defer()` or `streamValues()` alongside ordinary data. Match each streamed field with a named HTML or value region. See [rendering and streaming](/docs/rendering).
+
 ## Define a mutation
 
 ```ts title="A validated action"

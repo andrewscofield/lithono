@@ -1,4 +1,6 @@
 import type { ActionDefinition, ActionDescriptor, ActionFailureContext, ActionMeta, ActionView, InferActionClient, LithonoData } from '../types.ts';
+import { streamMediaType, type RegionFrame } from '../streaming.ts';
+import { appendRegion, isStreamResponse, readFrames } from './regions.ts';
 import { bindActions, descriptorsFromMeta } from './action-view.ts';
 import { actionEnvelopeResult, parseActionEnvelope } from '../action-protocol.ts';
 
@@ -6,8 +8,8 @@ let cached: LithonoData | null = null;
 let ssrReader: (() => Partial<LithonoData> | undefined) | undefined;
 
 /** Install a new route snapshot before connecting its server-rendered elements. */
-export function setLithonoData(data: LithonoData): void {
-  beginStateRequest();
+export function setLithonoData(data: LithonoData, request?: number): void {
+  if (request === undefined) beginStateRequest();
   cached = data;
   const el = document.getElementById('__LITHONO_DATA__');
   if (el) el.textContent = JSON.stringify(data);
@@ -89,6 +91,8 @@ export function getActionMeta(actionName: string): ActionMeta | undefined {
 }
 
 export interface RevalidatePayload {
+  streamId?: string;
+  regionUpdates?: RegionFrame[];
   data?: unknown;
   layoutData?: unknown[];
   params?: Record<string, string>;
@@ -103,6 +107,9 @@ export interface RevalidatePayload {
 }
 
 let generation = 0;
+let stateController = new AbortController();
+export function stateSignal() { return stateController.signal; }
+export function currentStateRequest() { return generation; }
 let pending: AbortController | undefined;
 let activeMutations = 0;
 let reconcileMutations = false;
@@ -111,6 +118,8 @@ export function beginStateRequest(): number {
   if (activeMutations > 0) reconcileMutations = true;
   pending?.abort();
   pending = undefined;
+  stateController.abort();
+  stateController = new AbortController();
   return ++generation;
 }
 
@@ -153,15 +162,42 @@ export function bindStateActions(descriptors: Record<string, ActionDescriptor>, 
 }
 
 /** Plug directly into createUrlState({ revalidate: revalidateUrlState }). */
+export async function readRefresh(response: Response, href: string, request: number): Promise<() => void> {
+  if (!isStateRequestCurrent(request)) {
+    await response.body?.cancel();
+    return () => {};
+  }
+  if (!isStreamResponse(response)) {
+    const payload = await response.json();
+    return () => applyRevalidate({ ...payload, url: href }, request);
+  }
+  const frames = readFrames(response, stateSignal());
+  const head = await frames.next();
+  if (head.done || !('state' in head.value)) throw new Error('Missing stream state');
+  const payload = head.value.state;
+  return () => {
+    if (!isStateRequestCurrent(request)) { void frames.return(undefined); return; }
+    applyRevalidate({ ...payload, url: href }, request);
+    void (async () => {
+      for await (const frame of frames) {
+        if (!isStateRequestCurrent(request)) break;
+        if ('region' in frame && payload.streamId) appendRegion(payload.streamId, frame);
+      }
+    })().catch(error => {
+      if (isStateRequestCurrent(request)) document.dispatchEvent(new CustomEvent('lithono:revalidate-error', { detail: { error } }));
+    });
+  };
+}
+
 export async function revalidateUrlState(request: { href: string; signal: AbortSignal; isCurrent(): boolean }): Promise<() => void> {
   const token = beginStateRequest();
   const response = await fetch(request.href, {
-    signal: request.signal,
-    headers: { Accept: 'application/json', 'X-Lithono-Revalidate': '1' },
+    signal: AbortSignal.any([request.signal, stateSignal()]),
+    headers: { Accept: `${streamMediaType}, application/json`, 'X-Lithono-Revalidate': '1' },
   });
   if (!response.ok) throw new Error(`Lithono refresh failed (${response.status})`);
-  const payload = await response.json() as RevalidatePayload;
-  return () => { if (request.isCurrent()) applyRevalidate({ ...payload, url: request.href }, token); };
+  const commit = await readRefresh(response, request.href, token);
+  return () => { if (request.isCurrent()) commit(); };
 }
 
 export async function revalidatePage(): Promise<void> {
@@ -175,10 +211,10 @@ export async function revalidatePage(): Promise<void> {
   try {
     const response = await fetch(href, {
       signal: controller.signal,
-      headers: { Accept: 'application/json', 'X-Lithono-Revalidate': '1' },
+      headers: { Accept: `${streamMediaType}, application/json`, 'X-Lithono-Revalidate': '1' },
     });
     if (!response.ok) throw new Error(`Lithono refresh failed (${response.status})`);
-    applyRevalidate({ ...await response.json() as RevalidatePayload, url: href }, token);
+    (await readRefresh(response, href, token))();
   } catch (error) {
     if (token === generation && !controller.signal.aborted) throw error;
   } finally { if (pending === controller) pending = undefined; }
@@ -205,10 +241,12 @@ export function applyRevalidate(payload: RevalidatePayload, request?: number): v
   if (payload.url && !payload.path) boot.path = new URL(payload.url).pathname;
 
   if (typeof document === 'undefined') return;
+  boot.streamId = payload.streamId;
   const page = document.querySelector('[data-lithono-page]');
   page?.dispatchEvent(
     new CustomEvent('lithono:revalidate', { bubbles: true, composed: true, detail: payload })
   );
+  if (payload.streamId) for (const frame of payload.regionUpdates ?? []) appendRegion(payload.streamId, frame);
 }
 
 export function unwrapActionResult(json: unknown, request?: number): unknown {

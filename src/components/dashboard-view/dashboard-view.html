@@ -23,5 +23,5 @@
   </lithono-each>
 </section></dashboard-status>
 <dashboard-notes .project="${this.data?.project}"></dashboard-notes>
-<section class="card"><h2>Recent activity</h2><ul><lithono-each items="${this.data?.activity ?? []}" as="activity" key="id"><li>${activity.message}</li></lithono-each></ul></section>
+<section class="card"><h2>Recent activity</h2><div data-lithono-region="activity"><p data-lithono-placeholder>Loading recent activity…</p></div></section>
 <section class="card"><h2>Optional late enhancement</h2><p>Explicit 1.5-second browser delay, no server delay or default failure. The rest of the dashboard remains interactive. With JavaScript disabled, use the native forms above.</p>${this.delayMarkup()}</section>

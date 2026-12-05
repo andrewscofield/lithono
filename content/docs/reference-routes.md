@@ -13,12 +13,13 @@ Files named `page.ts`, `layout.ts`, and related route roles are server modules. 
 | Export | Signature / default |
 | --- | --- |
 | `loader` | `(ctx: RequestContext) => TLoaderData | Promise<TLoaderData>`; optional |
+| `regions` | Optional record of HTML or value consumers keyed by streamed page-loader field |
 | `actions` | Record of action definitions; optional |
 | `meta` | `({ data, params, url }) => PageMeta`; optional, default title is `Lithono` |
 | `hydrate` | Optional boolean override for generated page enhancement |
 | `prerender` | Optional boolean; `true` is rejected at startup as unsupported |
 
-`PageMeta` requires `title: string` and optionally accepts `description: string`. Metadata is synchronous and receives the completed loader result. There is no arbitrary head-tag API in this contract; use the application document for static head markup.
+`PageMeta` requires `title: string` and optionally accepts `description: string`. Metadata is synchronous and receives the ordinary loader fields. Use the application document for static head markup.
 
 ```ts title="src/pages/bookstore/page.ts"
 import type { Loader, PageMeta } from 'lithono';
@@ -78,4 +79,17 @@ An unmatched URL can use the root route's not-found template. Without a special 
 
 The template compiler enables page hydration for event bindings or exported actions, unless `export const hydrate = true/false` overrides it. Ordinary loader interpolation alone stays server-rendered. Layout templates have their own decision and may also load with a hydrated page. Discovered child components can enhance independently.
 
-The server collects loader results and rendered HTML before writing the response. Neither `PageModule` nor `LayoutModule` currently supplies deferred values, progressive SSR, or an RSC transport. The [navigation reference](/docs/reference-navigation) describes complete-document transitions and snapshot refreshes.
+The server resolves layout data and ordinary page fields before sending the shell. A page can return `defer()` or `streamValues()` fields to deliver HTML or structured values as they become ready. [Rendering examples](/docs/rendering) · [Navigation and revalidation](/docs/reference-navigation)
+
+## Streamed page fields
+
+Import these helpers from `lithono`. Return a source as a top-level page loader field and export a `regions` entry with the same name. Put its `data-lithono-region` target in the rendered page.
+
+| Helper | Contract |
+| --- | --- |
+| `defer<T>(work)` | Deliver one value. Accepts a promise or a function that receives an `AbortSignal` and returns a value or promise. Pass a function to start the work after the shell. |
+| `streamValues<T>(source)` | Deliver each yield from a finite async iterable in order. A factory receives the request's cancellation signal. |
+| `htmlRegion<T>(render, error?)` | Render one HTML fragment per yield. The optional error callback returns a local fallback template. |
+| `valueRegion<T>(error?)` | Deliver each JSON-compatible yield to the browser's value subscriber. The optional error callback renders fallback HTML. |
+
+HTML is inserted as direct children of the target by default. Add the boolean attribute `data-lithono-batch-wrapper` to a target for one `<div data-lithono-batch>` per HTML yield. The [rendering guide](/docs/rendering#choose-the-dom-shape-for-html-batches) shows both choices.

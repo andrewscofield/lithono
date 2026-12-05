@@ -11,7 +11,8 @@ This folder is the HTTP side of Lithono: Hono routes, loaders/actions, Lit SSR, 
 | `discover.ts` | Imports every page `.ts` and every custom-element module so routes and tags exist on the server. |
 | `actions.ts` | Reads `?_action=` / form bodies, validates, calls the page `actions` map, returns a redirect/JSON or a failure for re-render. |
 | `render.ts` | Runs `@lit-labs/ssr` on the Lit template tree and returns HTML chunks plus which custom element tags appeared. |
-| `shell.ts` | Streams the HTML document: envelope + SSR body + `__LITHONO_DATA__` + bootstrap script. |
+| `regions.ts` | Opens page producers on demand, renders their values, and cancels them with the request. |
+| `shell.ts` | Writes the document shell and progressive deliveries, or frames the response for enhanced navigation and revalidation. |
 | `document.ts` | Loads `src/app.html`, escapes text, inlines CSS when asked, and serializes the JSON boot payload. |
 | `assets.ts` | Resolves the Vite client manifest into bootstrap / module / CSS URLs for the current page. |
 | `elements.ts` | Maps tag names → source modules, registers those classes with `customElements` on the server for SSR. |

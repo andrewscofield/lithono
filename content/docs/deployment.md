@@ -4,7 +4,7 @@ description: Ship the emitted client and server trees to Node.js or WinterTC edg
 section: Guides
 ---
 
-Lithono runs on Node.js buffered SSR as well as WinterTC-compatible edge and serverless targets (`cloudflare()`, `vercel()`, and `edge()`) using an integrated Web-standard DOM shim (`installGlobalDomShim()`) and Hono fetch handlers. A successful local dev server is not the same as an independently deployable production artifact.
+Lithono runs on Node.js SSR as well as WinterTC-compatible edge and serverless targets (`cloudflare()`, `vercel()`, and `edge()`) using an integrated Web-standard DOM shim (`installGlobalDomShim()`) and Hono fetch handlers. A successful local dev server is not the same as an independently deployable production artifact.
 
 ## Build the application
 

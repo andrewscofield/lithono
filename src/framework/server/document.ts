@@ -1,6 +1,5 @@
 /**
- * Document pieces for the response writer. Lit SSR is buffered in render.ts
- * before shell.ts writes these pieces; this is not progressive SSR.
+ * The route shell and each streamed HTML batch are independent Lit SSR roots.
  */
 import type { LithonoData } from '../types.ts';
 import type { ResolvedAssets } from './assets.ts';

@@ -1,12 +1,15 @@
-import { stream } from 'hono/streaming';
+import type { regionFrames } from './regions.ts';
+import { streamMediaType, type RegionFrame } from '../streaming.ts';
 import type { Context } from 'hono';
 import type { InlinePolicy, LithonoData, PageMeta } from '../types.ts';
 import type { ResolvedAssets } from './assets.ts';
 import { productionDocument } from './production.ts';
+import { deliveryContexts } from './region-context.ts';
 import {
   DEFAULT_APP_HTML,
   cssForStyleTag,
   documentDataAndScripts,
+  jsonForScript,
   escapeHtml,
   loadAppHtml,
   readCssFiles,
@@ -43,11 +46,59 @@ function headMarkup(
   return `${title}${description}${styles.join('\n')}\n${preloads}`;
 }
 
+type Updates = ReturnType<typeof regionFrames>;
+
+function bodyResponse(c: Context, parts: AsyncGenerator<string>, updates?: Updates) {
+  const encoder = new TextEncoder();
+  return c.body(new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const result = await parts.next();
+        if (result.done) controller.close();
+        else controller.enqueue(encoder.encode(result.value));
+      } catch (error) {
+        updates?.cancel();
+        controller.error(error);
+      }
+    },
+    cancel() {
+      updates?.cancel();
+      return parts.return(undefined).then(() => {});
+    },
+  }, { highWaterMark: 0 }));
+}
+
+export function frameResponse(c: Context, first: { shell: string } | { state: unknown }, updates: Updates) {
+  c.header('Content-Type', streamMediaType);
+  c.header('X-Content-Type-Options', 'nosniff');
+  async function* parts() {
+    yield JSON.stringify(first) + '\n';
+    for await (const frame of updates.frames) yield JSON.stringify(frame) + '\n';
+  }
+  return bodyResponse(c, parts(), updates);
+}
+
+// The closing sentinel only becomes visible to the observer after the entire
+// preceding batch has been parsed, even across arbitrary network boundaries.
+function documentFrame(id: string, frame: RegionFrame, context?: string[]) {
+  const attrs = `data-lithono-delivery="${escapeHtml(id)}" data-region="${escapeHtml(frame.region)}" data-kind="${frame.type}"`;
+  let body = 'html' in frame ? frame.html : frame.type === 'value'
+    ? `<script type="application/json">${jsonForScript(frame.value)}</script>` : '';
+  if (context) {
+    for (let i = context.length - 1; i >= 0; i--) {
+      const tag = context[i];
+      body = `<${tag}${i === context.length - 1 ? ' data-lithono-delivery-content' : ''}>${body}</${tag}>`;
+    }
+  }
+  return `<div ${attrs}${context ? ' data-lithono-context' : ''}>${body}</div><template data-lithono-received></template>`;
+}
+
 export function streamPageResponse(
   c: Context,
   options: {
     meta: PageMeta;
     chunks: string[];
+    updates?: Updates;
     data: LithonoData;
     assets: ResolvedAssets;
     lang?: string;
@@ -67,7 +118,7 @@ export function streamPageResponse(
     envelope = loadAppHtml(),
   } = options;
 
-  // Lit SSR is fully collected before this writer starts: buffered SSR.
+  const updates = options.updates;
   const enhanced = data.hydrate || data.elements.length > 0;
   const documentAssets = enhanced ? assets : { ...assets, modulePreloads: [], scripts: [] };
 
@@ -75,27 +126,40 @@ export function streamPageResponse(
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Vary', 'Accept, X-Lithono-Revalidate');
 
-  return stream(c, async (s) => {
-    const withLang = envelope.replaceAll('{{lang}}', escapeHtml(lang));
-    const withHead = withLang
-      .replace('<!--lithono:meta-->', headMarkup(meta, documentAssets, inline))
-      .replace('<!--lithono:head-->', '');
-    const marker = '<!--lithono:body-->';
-    const bodyAt = withHead.indexOf(marker);
-    const prefix = bodyAt === -1 ? withHead : withHead.slice(0, bodyAt);
-    const rest = bodyAt === -1 ? '' : withHead.slice(bodyAt + marker.length);
-    const dataAt = rest.indexOf('<!--lithono:data-->');
-    const afterBody = dataAt === -1 ? rest : rest.slice(0, dataAt);
-    const suffix = dataAt === -1 ? '' : rest.slice(dataAt + '<!--lithono:data-->'.length);
+  const withLang = envelope.replaceAll('{{lang}}', escapeHtml(lang));
+  const withHead = withLang
+    .replace('<!--lithono:meta-->', headMarkup(meta, documentAssets, inline))
+    .replace('<!--lithono:head-->', '');
+  const marker = '<!--lithono:body-->';
+  const bodyAt = withHead.indexOf(marker);
+  const prefix = bodyAt === -1 ? withHead : withHead.slice(0, bodyAt);
+  const rest = bodyAt === -1 ? '' : withHead.slice(bodyAt + marker.length);
+  const dataAt = rest.indexOf('<!--lithono:data-->');
+  const afterBody = dataAt === -1 ? rest : rest.slice(0, dataAt);
+  const suffix = dataAt === -1 ? '' : rest.slice(dataAt + '<!--lithono:data-->'.length);
 
-    await s.write(prefix);
-    for (const chunk of chunks) {
-      await s.write(chunk);
+  const scripts = documentDataAndScripts(data, assets, importScript);
+  const shellBody = chunks.join('');
+  const shell = prefix + shellBody + afterBody + (updates ? scripts.replaceAll('<script type="module"', '<script async type="module"') : scripts);
+  if (updates && c.req.header('Accept')?.includes(streamMediaType)) {
+    return frameResponse(c, { shell: shell + suffix }, updates);
+  }
+  async function* parts() {
+    yield shell;
+    if (updates) {
+      let contexts: ReturnType<typeof deliveryContexts> | undefined;
+      for await (const frame of updates.frames) {
+        let context: string[] | undefined;
+        if ('html' in frame) {
+          contexts ??= deliveryContexts(shellBody);
+          context = contexts.get(frame.region);
+        }
+        yield documentFrame(data.streamId!, frame, context);
+      }
     }
-    await s.write(afterBody);
-    await s.write(documentDataAndScripts(data, assets, importScript));
-    await s.write(suffix);
-  });
+    yield suffix;
+  }
+  return bodyResponse(c, parts(), updates);
 }
 
 export { DEFAULT_APP_HTML, loadAppHtml };

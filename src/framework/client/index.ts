@@ -84,3 +84,4 @@ export type {
   WebMcpUrlStateHandle,
   WebMcpUrlToolOptions,
 } from '../webmcp/index.ts';
+export { subscribeValues } from './regions.ts';

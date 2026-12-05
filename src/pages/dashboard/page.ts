@@ -1,4 +1,4 @@
-import { HttpError, post } from 'lithono';
+import { HttpError, post, defer, html, htmlRegion } from 'lithono';
 import type { Loader } from 'lithono';
 import { z } from 'zod';
 import { requireWorkspace } from '../../server/workspace.ts';
@@ -8,6 +8,10 @@ import { dashboardQuery } from '../../lib/dashboard-query.ts';
 
 export const meta = () => ({ title: 'Project dashboard · Lithono' });
 export const hydrate = true;
+export const regions = {
+  activity: htmlRegion((result: { activity: { message: string }[] }) => html`<ul>${result.activity.map(row => html`<li>${row.message}</li>`)}</ul>`,
+    () => html`<p role="alert">Recent activity could not be loaded.</p>`),
+};
 export function loader(ctx: Loader) {
   const workspace = requireWorkspace(ctx);
   const repository = createProjectRepository(sqlite);
@@ -15,9 +19,9 @@ export function loader(ctx: Loader) {
   const projects = repository.list(workspace.id);
   const query = dashboardQuery.read(ctx.url.searchParams);
   const id = query.project || projects[0]?.id;
-  const snapshot = repository.snapshot(workspace.id, id, query.range);
+  const snapshot = repository.summary(workspace.id, id, query.range);
   if (!snapshot) throw new HttpError(404, 'Project not found in this workspace');
-  return { dashboard: { ...snapshot, projects, query: { ...query, project: id }, href: ctx.url.href } };
+  return { activity: defer(() => ({ activity: repository.activity(workspace.id, id) })), dashboard: { ...snapshot, projects, query: { ...query, project: id }, href: ctx.url.href } };
 }
 const projectInput = z.string().min(1).max(150);
 export const actions = {

@@ -1,15 +1,17 @@
 import '@lit-labs/ssr-client/lit-element-hydrate-support.js';
 import { elementModules } from 'virtual:lithono-elements';
 import { attachContextRoot } from './context.ts';
-import { getLithonoData } from './data.ts';
+import { getLithonoData, currentStateRequest, isStateRequestCurrent, stateSignal } from './data.ts';
 import { observeMappedElements } from './late-elements.ts';
 import { startRouter } from './router.ts';
+import { observeDocumentFrames } from './regions.ts';
 type BootHost = Element & { applyBootData?: () => void; updateComplete?: Promise<unknown> };
 
 function boot() {
   attachContextRoot();
 
   const waiting = new WeakMap<Element, Promise<void>>();
+  const streamedTags = new Set<string>();
   const loaded = new Set<string>();
   const observed = new WeakSet<Document | ShadowRoot>();
   function releaseHost(el: Element): Promise<void> {
@@ -23,7 +25,7 @@ function boot() {
       let parent = el.parentElement;
       while (parent) {
         if ((parent.hasAttribute('defer-hydration') || waiting.has(parent))
-            && (scheduled.has(parent.localName) || customElements.get(parent.localName))) {
+            && (scheduled.has(parent.localName) || streamedTags.has(parent.localName) || customElements.get(parent.localName))) {
           await releaseHost(parent);
           break;
         }
@@ -40,19 +42,30 @@ function boot() {
     waiting.set(el, pending);
     return pending;
   }
-  function release(root: Document | ShadowRoot) {
-    if (!observed.has(root)) {
+  function releaseElement(el: Element) {
+    if (el.shadowRoot) release(el.shadowRoot);
+    if (!el.hasAttribute('defer-hydration') || waiting.has(el)) return;
+    void releaseHost(el).catch(error => console.error(`Lithono: failed to hydrate ${el.localName}`, error));
+  }
+  function release(root: Document | ShadowRoot | Element) {
+    if (!(root instanceof Element) && !observed.has(root)) {
       observed.add(root);
       observeMappedElements(root, elementModules, loaded, () => release(document));
     }
-    for (const el of root.querySelectorAll('*')) {
-      if (el.shadowRoot) release(el.shadowRoot);
-      if (!el.hasAttribute('defer-hydration') || waiting.has(el)) continue;
-      // Each definition owns its release. An unrelated failed or slow import
-      // must not block it; undefined hosts keep their server fallback intact.
-      void releaseHost(el).catch(error => console.error(`Lithono: failed to hydrate ${el.localName}`, error));
-    }
+    if (root instanceof Element) releaseElement(root);
+    for (const el of root.querySelectorAll('*')) releaseElement(el);
   }
+  document.addEventListener('lithono:region', event => {
+    const { roots } = (event as CustomEvent<{ roots?: Element[] }>).detail;
+    if (!roots) return;
+    const manifest = roots.find(el => el.matches('template[data-lithono-modules]'));
+    const modules: Record<string, string> = JSON.parse(manifest?.getAttribute('data-lithono-modules') ?? '{}');
+    for (const [tag, id] of Object.entries(modules)) {
+      streamedTags.add(tag);
+      void elementModules[id]?.().catch(console.error);
+    }
+    for (const el of roots) release(el);
+  });
   return () => {
     release(document);
     for (const id of new Set(getLithonoData().elements)) {
@@ -69,5 +82,13 @@ function boot() {
 }
 
 const enhance = boot();
+const initial = getLithonoData().streamId;
+if (initial) {
+  const request = currentStateRequest();
+  observeDocumentFrames(id => id === initial && isStateRequestCurrent(request));
+  stateSignal().addEventListener('abort', () => {
+    if (document.readyState === 'loading') window.stop();
+  }, { once: true });
+}
 enhance();
 startRouter(enhance);

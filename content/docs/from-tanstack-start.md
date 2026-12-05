@@ -71,7 +71,7 @@ Lit reactive fields drive template updates. Browser-only widgets own a dedicated
 
 Tailwind classes can be used in Lithono HTML templates. The utility syntax does not require React. React-specific UI packages still need a separate interoperability decision.
 
-Evaluate deployment and streaming needs against Lithono's current Node buffered-SSR support rather than assuming TanStack Start's capabilities carry over.
+Use [streaming regions](/docs/rendering) for progressive results and [deployment](/docs/deployment) for adapter configuration.
 
 ### Official background
 

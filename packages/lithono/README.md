@@ -19,6 +19,12 @@ pnpm dev
 
 The starter includes a server-rendered page and an interactive Lit counter. Server route modules export loaders, actions, and metadata; adjacent HTML/CSS files are compiled into inspectable modules.
 
+## Stream a page
+
+Return `defer()` for a single delayed value or `streamValues()` for a finite sequence from the page loader. The rendered layout and page shell arrive first. In the route's `regions` export, use `htmlRegion()` to render items on the server or `valueRegion()` to feed a browser component using `subscribeValues()`. On enhanced pages, rendered items are direct children of their named target by default. Add `data-lithono-batch-wrapper` to a target for one div per HTML yield.
+
+The [streaming guide](dist/docs/rendering.md) ships in this package and includes a listings and map example, native and enhanced delivery, and a timing check.
+
 ## Entry points
 
 | Import | Purpose |

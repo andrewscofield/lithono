@@ -70,7 +70,7 @@ Use GET forms and [URL query contracts](/docs/url-state) for shareable inventory
 
 Regular CSS and Tailwind are viable approaches. Adjacent `.css` files are not CSS Modules and do not automatically isolate light-DOM selectors. See [styling](/docs/styling).
 
-Current Lithono deployment targets buffered Node SSR. Features such as streaming, image optimization, caching infrastructure, and platform adapters require their own evaluation rather than an assumed Next.js equivalent.
+Lithono streams explicit loader fields on Node and Cloudflare. See [rendering](/docs/rendering) for HTML regions and component-owned values.
 
 ### Official background
 

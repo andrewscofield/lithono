@@ -4,7 +4,7 @@ description: Create an independent application from the packaged alpha rather th
 section: Get started
 ---
 
-Lithono currently prepares `0.1.0-alpha.1`; registry publication has not been confirmed for this checkout. Build the packages locally and use them to create an independent application. Store the generated packages in an `artifacts` directory inside your checkout.
+The local framework and starter packages use version `0.1.0`. Build these packages to try the streaming implementation in an independent application. Store the generated packages in an `artifacts` directory inside your checkout.
 
 ## Requirements
 
@@ -28,13 +28,15 @@ pnpm --filter create-lithono pack --pack-destination "$PWD/artifacts"
 
 The commands produce two `.tgz` package files in `artifacts/`. One contains the framework, CLI, and declarations; the other contains the starter generator. `$PWD` is your current checkout directory; using it keeps the output location consistent when pnpm runs each workspace package's pack command.
 
+For an existing Lithono application, run `pnpm add /absolute/path/to/artifacts/lithono-0.1.0.tgz` from the application directory, then rebuild it. See the [streaming guide](/docs/rendering) for a page that delivers both HTML and structured data.
+
 ## Generate your application
 
 Still in the Lithono checkout, create a sibling application and install the local framework package:
 
 ```shell
-pnpm dlx ./artifacts/create-lithono-0.1.0-alpha.1.tgz ../my-bookshop
-pnpm --dir ../my-bookshop add "$PWD/artifacts/lithono-0.1.0-alpha.1.tgz"
+pnpm dlx ./artifacts/create-lithono-0.1.0.tgz ../my-bookshop
+pnpm --dir ../my-bookshop add "$PWD/artifacts/lithono-0.1.0.tgz"
 ```
 
 The second command replaces the starter's registry dependency with your locally built package and installs the application's dependencies. You do not need to edit `package.json` by hand. The resulting folders look like this:
@@ -43,8 +45,8 @@ The second command replaces the starter's registry dependency with your locally 
 your-projects/
   lithono/
     artifacts/
-      lithono-0.1.0-alpha.1.tgz
-      create-lithono-0.1.0-alpha.1.tgz
+      lithono-0.1.0.tgz
+      create-lithono-0.1.0.tgz
   my-bookshop/
     package.json
     src/

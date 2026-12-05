@@ -30,7 +30,7 @@ An HTML-only page is a valid starting point. Add a sibling `page.ts` when the pa
 4. The browser can display the page and use ordinary links and forms.
 5. When browser enhancement is selected, the shared client router enhances navigation and selected components hydrate or upgrade to add interaction. A fully static document can omit that browser bootstrap.
 
-Current SSR is buffered: rendering completes before the response is assembled. Lithono does not currently implement progressive widget streaming or a React Server Components transport.
+Ordinary loaders render into the initial shell. Deferred page fields can progressively deliver HTML or structured values. See [Rendering and selective loading](/docs/rendering).
 
 ## Give state a clear owner
 

@@ -41,7 +41,7 @@ Likewise, all of these ecosystems can use ordinary CSS. Lithono's distinction is
 
 ## Current tradeoffs
 
-The Lithono alpha supports buffered Node SSR. It does not currently provide progressive SSR streaming, implemented Cloudflare deployment, or prerendering. It has a younger ecosystem and narrower browser certification than established frameworks.
+Lithono supports Node and Cloudflare SSR with opt-in progressive regions. It has a younger ecosystem and narrower browser certification than established frameworks.
 
 Choose it when you value a web-component application model and want to participate in an evolving alpha. Account for the current supported scope when choosing it for a production project.
 

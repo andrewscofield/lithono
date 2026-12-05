@@ -137,6 +137,7 @@ function asPage(mod: GraphModule | undefined): PageModule<unknown, Record<string
   if (!mod) return {};
   return {
     loader: mod.loader as PageModule['loader'],
+    regions: mod.regions as PageModule['regions'],
     actions: mod.actions as PageModule['actions'],
     meta: mod.meta as PageModule['meta'],
     prerender: mod.prerender,

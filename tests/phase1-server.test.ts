@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createServer, type ViteDevServer } from 'vite';
 import { LitElement, html } from 'lit';
+import { defer, htmlRegion, streamMediaType } from '../src/framework/streaming.ts';
 import type { MiddlewareHandler } from 'hono';
 import type { GraphModule } from '../src/framework/server/routes.ts';
 import type { LithonoAppOptions } from '../src/framework/server/index.ts';
@@ -160,6 +161,65 @@ class ProjectionPage extends LitElement {
     return html`<pre id="ssr-projection">${JSON.stringify({ user, session, propertySession: this.session })}</pre>`;
   }
 }
+
+test('a route sends its rendered shell and ordinary data while the first deferred result is held', { timeout: 5000 }, async () => {
+  class StreamingPage extends LitElement {
+    static tagName = 'phase1-streaming-page';
+    static root = 'light';
+    data!: { heading: string };
+    override render() {
+      return html`<h1>${this.data.heading}</h1><div data-lithono-region="detail"></div>`;
+    }
+  }
+  class StreamingLayout extends LitElement {
+    static tagName = 'phase1-streaming-layout';
+    static root = 'light';
+    data!: { name: string };
+    pageChildren?: unknown;
+    override render() {
+      return html`<nav>${this.data.name}</nav><main>${this.pageChildren}</main>`;
+    }
+  }
+  customElements.define(StreamingPage.tagName, StreamingPage);
+  customElements.define(StreamingLayout.tagName, StreamingLayout);
+  for (const accept of ['text/html', streamMediaType]) {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    modules = {
+      '/src/pages/layout.html': { default: StreamingLayout },
+      '/src/pages/layout.ts': { loader: () => ({ name: 'Shared navigation' }) },
+      '/src/pages/page.html': { default: StreamingPage },
+      '/src/pages/page.ts': {
+        loader: () => ({
+          heading: 'Initial heading',
+          detail: defer(async () => { await held; return 'Deferred detail'; }),
+        }),
+        regions: { detail: htmlRegion((detail: string) => html`<a href="/detail">${detail}</a>`) },
+      },
+    };
+    const response = await createApp({ inline: 'none' }).request('/', { headers: { Accept: accept } });
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    try {
+      const first = decoder.decode((await reader.read()).value);
+      const shell: string = accept === 'text/html' ? first : JSON.parse(first).shell;
+      assert.match(shell, /<nav>.*Shared navigation.*<\/nav>/);
+      assert.match(shell, /<h1>.*Initial heading.*<\/h1>/);
+      assert.match(shell, /data-lithono-region="detail"/);
+      const state = JSON.parse(shell.match(/id="__LITHONO_DATA__"[^>]*>([\s\S]*?)<\/script>/)![1]);
+      assert.deepEqual(state.data, { heading: 'Initial heading' });
+      assert.doesNotMatch(shell, /Deferred detail/);
+      release();
+      const next = decoder.decode((await reader.read()).value);
+      const detail: string = accept === 'text/html' ? next : JSON.parse(next).html;
+      assert.match(detail, /href="\/detail"/);
+      assert.match(detail, /Deferred detail/);
+    } finally {
+      release();
+      await reader.cancel();
+    }
+  }
+});
 
 test('custom error documents retain explicit loader HttpError status', async () => {
   const { HttpError } = await vite.ssrLoadModule('/src/framework/define.ts');

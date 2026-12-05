@@ -49,7 +49,7 @@ export class InventoryEditor extends LithonoElement {
   override render() {
     if (!this.item) return html``;
     const i = this.item; const d = this.draft;
-    return html`<details><summary>Edit ${i.sku}</summary><p>Server stock ${i.stock}; version ${i.version}. Draft uses version ${d?.version ?? i.version}.</p>
+    return html`<p>${i.category} · Stock ${i.stock} · Threshold ${i.threshold}</p><details><summary>Edit ${i.sku}</summary><p>Server stock ${i.stock}; version ${i.version}. Draft uses version ${d?.version ?? i.version}.</p>
       <form method="post" action=${this.destination}>
         <input type="hidden" name="id" value=${i.id}><input type="hidden" name="version" value=${d?.version ?? i.version}>
         <p data-form-error hidden></p>

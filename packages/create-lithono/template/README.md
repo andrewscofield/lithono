@@ -16,7 +16,7 @@ pnpm build
 pnpm serve
 ```
 
-Deploy `dist/client` and `dist/server` with runtime npm dependencies. The supported alpha target is Node; SSR is buffered. JavaScript and CSS output remain readable.
+Deploy `dist/client` and `dist/server` with runtime npm dependencies. The starter uses the Node adapter. Pages can return `defer()` or `streamValues()` from a loader to send the rendered shell before slower regions. The installed guide at `node_modules/lithono/dist/docs/rendering.md` shows HTML and structured-value regions and how to choose a batch wrapper. JavaScript and CSS output remain readable.
 
 - `AGENTS.md`: conventions and guardrails for AI coding agents working in this app.
 - `src/pages/page.html`: route markup.
