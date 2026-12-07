@@ -286,6 +286,13 @@ const readableRolldownOutput = {
   keepNames: true,
 };
 
+function isAppSourceFile(file: string, root: string): boolean {
+  const posix = file.replaceAll('\\', '/');
+  const rootPosix = root.replaceAll('\\', '/').replace(/\/+$/, '');
+  const rel = posix.startsWith(`${rootPosix}/`) ? posix.slice(rootPosix.length) : posix;
+  return rel.startsWith('/src/') || rel === '/lithono.config.ts' || rel === '/lithono.config.js';
+}
+
 function isWatchedAppSource(file: string, root: string): boolean {
   const posix = file.replaceAll('\\', '/');
   const rootPosix = root.replaceAll('\\', '/');
@@ -570,7 +577,14 @@ export function lithono(options?: LithonoConfig): Plugin {
       }
 
       if (id === RESOLVED_BOOTSTRAP) {
-        return `import ${JSON.stringify(frameworkFile('./client/bootstrap.ts'))};\n`;
+        const bootstrapSpecifier = import.meta.url.endsWith('.js')
+          ? 'lithono/client/bootstrap'
+          : frameworkFile('./client/bootstrap.ts');
+        const devHmr =
+          this.environment?.config.command === 'serve' &&
+          this.environment.config.server?.hmr !== false;
+        const hmrImport = devHmr ? 'import "/@vite/client";\n' : '';
+        return `${hmrImport}import ${JSON.stringify(bootstrapSpecifier)};\n`;
       }
 
       if (id === RESOLVED_ELEMENTS) {
@@ -596,7 +610,7 @@ export function lithono(options?: LithonoConfig): Plugin {
       });
     },
     hotUpdate({ file, modules }) {
-      if (!isWatchedAppSource(file, root)) return;
+      if (!isAppSourceFile(file, root)) return;
       const graph = this.environment.moduleGraph;
       const seen = new Set<EnvironmentModuleNode>();
       const extra: EnvironmentModuleNode[] = [];
@@ -607,29 +621,33 @@ export function lithono(options?: LithonoConfig): Plugin {
         invalidateImporterChain(graph, mod, seen);
       };
 
-      for (const id of lithonoHtmlIds(file)) take(graph.getModuleById(id));
-      for (const mod of graph.getModulesByFile(file) ?? []) take(mod);
+      if (isWatchedAppSource(file, root)) {
+        for (const id of lithonoHtmlIds(file)) take(graph.getModuleById(id));
+        for (const mod of graph.getModulesByFile(file) ?? []) take(mod);
 
-      if (file.endsWith('.html') || file.endsWith('.css')) {
-        for (const [id, mod] of graph.idToModuleMap) {
-          if (id.startsWith('\0lithono-html:')) take(mod);
+        if (file.endsWith('.html') || file.endsWith('.css')) {
+          for (const [id, mod] of graph.idToModuleMap) {
+            if (id.startsWith('\0lithono-html:')) take(mod);
+          }
         }
-      }
 
-      const posixFile = file.replaceAll('\\', '/');
-      const iconsRoot = `${resolve(root, 'src/assets/icons').replaceAll('\\', '/')}/`;
-      if (posixFile.startsWith(iconsRoot) && posixFile.endsWith('.svg')) {
-        const iconName = posixFile.slice(iconsRoot.length, -'.svg'.length);
-        const iconId = `${RESOLVED_ICON_PREFIX}${iconName}`;
-        take(graph.getModuleById(iconId));
-        if (isRunnableDevEnvironment(this.environment)) {
-          const runner = this.environment.runner as unknown as {
-            invalidateModule: (node: { id: string }) => void;
-            evaluatedModules: { getModuleById: (id: string) => { id: string } | undefined };
-          };
-          const node = runner.evaluatedModules.getModuleById(iconId);
-          if (node) runner.invalidateModule(node);
+        const posixFile = file.replaceAll('\\', '/');
+        const iconsRoot = `${resolve(root, 'src/assets/icons').replaceAll('\\', '/')}/`;
+        if (posixFile.startsWith(iconsRoot) && posixFile.endsWith('.svg')) {
+          const iconName = posixFile.slice(iconsRoot.length, -'.svg'.length);
+          const iconId = `${RESOLVED_ICON_PREFIX}${iconName}`;
+          take(graph.getModuleById(iconId));
+          if (isRunnableDevEnvironment(this.environment)) {
+            const runner = this.environment.runner as unknown as {
+              invalidateModule: (node: { id: string }) => void;
+              evaluatedModules: { getModuleById: (id: string) => { id: string } | undefined };
+            };
+            const node = runner.evaluatedModules.getModuleById(iconId);
+            if (node) runner.invalidateModule(node);
+          }
         }
+      } else {
+        for (const mod of graph.getModulesByFile(file) ?? []) take(mod);
       }
 
       if (isRunnableDevEnvironment(this.environment)) {
@@ -790,10 +808,11 @@ export function lithonoViteConfig(
           entry: devEntry,
           ...(cloudflareDevAdapter ? { adapter: cloudflareDevAdapter } : {}),
           injectClientScript: false,
-          handleHotUpdate({ server, file }) {
-            const posix = file.replaceAll('\\', '/');
-            if (/\/src\/(pages|components|assets\/icons|framework\/forms\/elements|framework\/animate\/elements)\//.test(posix)) {
+          handleHotUpdate({ server, file, modules }) {
+            if (isAppSourceFile(file, root)) return [];
+            if (modules.some((mod) => mod.ssrModule)) {
               server.hot.send({ type: 'full-reload' });
+              return [];
             }
           },
           exclude: [
@@ -903,16 +922,30 @@ export function lithonoViteConfig(
           'src/components/**/*.{ts,js,mjs}',
           'src/framework/animate/elements/**/*.ts',
         ],
+        ...(import.meta.url.endsWith('.js') ? { exclude: ['lithono'] } : {}),
         include: [
           'lit',
           'lit/decorators.js',
+          'lit/directive.js',
+          'lit/directive-helpers.js',
+          'lit/directives/choose.js',
+          'lit/directives/class-map.js',
+          'lit/directives/if-defined.js',
+          'lit/directives/join.js',
+          'lit/directives/repeat.js',
+          'lit/directives/style-map.js',
+          'lit/directives/when.js',
           ...(import.meta.url.endsWith('.js')
             ? [
+                'lithono > @lit/context',
                 'lithono > @lit-labs/ssr-client',
+                'lithono > @lit-labs/ssr-client/directives/render-light.js',
                 'lithono > @lit-labs/ssr-client/lit-element-hydrate-support.js',
               ]
             : [
+                '@lit/context',
                 '@lit-labs/ssr-client',
+                '@lit-labs/ssr-client/directives/render-light.js',
                 '@lit-labs/ssr-client/lit-element-hydrate-support.js',
               ]),
         ],

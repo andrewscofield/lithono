@@ -285,8 +285,16 @@ function transformBody(
         const bindingMappings = new Map<string, MappedText>();
         for (const attr of node.attrs) {
           if (!IDENT.test(attr.name)) continue;
-          if (attr.value.startsWith('${') && attr.value.endsWith('}')) {
-            const expr = unwrapExpr(attr.value);
+          const val = attr.value;
+          const valSpans = interpolations(val, fromFile || ctx.fromFile);
+          if (
+            valSpans.length === 1 &&
+            val.trim().startsWith('${') &&
+            val.trim().endsWith('}') &&
+            valSpans[0]!.start === val.indexOf('${') &&
+            valSpans[0]!.end === val.lastIndexOf('}') + 1
+          ) {
+            const expr = valSpans[0]!.expression.trim();
             bindings.set(attr.name, expr);
             const attrLoc = loc.attrs?.[attr.name];
             if (attrLoc) {
@@ -295,8 +303,20 @@ function transformBody(
                 bindingMappings.set(attr.name, sliceText(input, start, start + expr.length));
             }
             ctx.extraExprs.push(expr);
+          } else if (valSpans.length > 0) {
+            let expr = '`';
+            let pos = 0;
+            for (const span of valSpans) {
+              expr += escapeLiteral(val.slice(pos, span.start));
+              const inner = span.expression.trim();
+              ctx.extraExprs.push(inner);
+              expr += `\${${inner}}`;
+              pos = span.end;
+            }
+            expr += escapeLiteral(val.slice(pos)) + '`';
+            bindings.set(attr.name, expr);
           } else {
-            bindings.set(attr.name, JSON.stringify(attr.value));
+            bindings.set(attr.name, JSON.stringify(val));
           }
         }
         const fragmentSource = readFileSync(fragment.htmlFile, 'utf8');

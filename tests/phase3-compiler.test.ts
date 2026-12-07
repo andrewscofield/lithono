@@ -357,3 +357,33 @@ test('sibling TS hydration and inspect manifest explain registration and depende
     assert.deepEqual(map.sourcesContent, ['<p>${data.title}</p>']);
     assert.ok(map.mappings.length > 20);
   }));
+
+test('fragment attributes interpolate mixed static text and multiple expressions', () =>
+  fixture((root) => {
+    const fragDir = join(root, 'src/components/vw-page-header');
+    const pageDir = join(root, 'src/pages/demo');
+    mkdirSync(fragDir, { recursive: true });
+    mkdirSync(pageDir, { recursive: true });
+    writeFileSync(
+      join(fragDir, 'vw-page-header.html'),
+      '<header><a href="${backhref}">${backlabel}</a><h1>${title}</h1><p>${full}</p></header>'
+    );
+    const pageHtml = join(pageDir, 'page.html');
+    const source = [
+      '<vw-page-header',
+      '  title="${data.profile.name}\'s Insights"',
+      '  backhref="/profiles/${data.profile.id}"',
+      '  backlabel="Back to ${data.profile.name}"',
+      '  full="${data.first} ${data.last}"',
+      '></vw-page-header>',
+    ].join('\n');
+    writeFileSync(pageHtml, source);
+
+    const compiled = compileHtmlModule(pageHtml, source);
+    assert.match(compiled.code, /href=\$\{`\/profiles\/\$\{data\.profile\.id\}`\}/);
+    assert.match(compiled.code, /\$\{`Back to \$\{data\.profile\.name\}`\}/);
+    assert.match(compiled.code, /\$\{`\$\{data\.profile\.name\}'s Insights`\}/);
+    assert.match(compiled.code, /\$\{`\$\{data\.first\} \$\{data\.last\}`\}/);
+    assert.doesNotMatch(compiled.code, /\$\{"/);
+    parseModule(compiled.code);
+  }));
