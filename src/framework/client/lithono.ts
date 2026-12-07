@@ -40,6 +40,7 @@ export function Lithono<TBase extends Constructor<HTMLElement>>(
   class LithonoElementMixin extends Base {
     static root: RootKind = 'light';
     static lithonoStyles: string[] = [];
+    static lithonoScope = false;
     #webMcpController?: WebMcpController;
 
     get staticRoot(): RootKind {
@@ -51,6 +52,12 @@ export function Lithono<TBase extends Constructor<HTMLElement>>(
         connectedCallback?: () => void;
       };
       parent.connectedCallback?.call(this);
+      if (
+        (this.constructor as typeof LithonoElementMixin).lithonoScope &&
+        !this.hasAttribute('data-lithono-scope')
+      ) {
+        this.setAttribute('data-lithono-scope', '');
+      }
       const host = this as unknown as Partial<ReactiveControllerHost>;
       if (
         !this.#webMcpController &&

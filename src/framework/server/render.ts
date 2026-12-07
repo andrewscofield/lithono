@@ -47,6 +47,10 @@ export class PlainElementRenderer extends ElementRenderer {
     );
   }
 
+  override renderAttributes() {
+    return appendScopeAttribute(this.element, this.tagName, super.renderAttributes());
+  }
+
   override renderShadow(renderInfo?: RenderInfo) {
     if (renderInfo) releaseSsrLightHost(renderInfo, this);
     return undefined;
@@ -60,8 +64,30 @@ export class PlainElementRenderer extends ElementRenderer {
   }
 }
 
+function appendScopeAttribute(
+  element: HTMLElement | undefined,
+  tagName: string,
+  attrs: ReturnType<ElementRenderer['renderAttributes']>
+): ReturnType<ElementRenderer['renderAttributes']> {
+  const ctor = (element?.constructor ?? customElements.get(tagName)) as
+    | { lithonoScope?: boolean }
+    | undefined;
+  if (
+    ctor?.lithonoScope &&
+    !element?.hasAttribute?.('data-lithono-scope') &&
+    !attrs.some((attr) => typeof attr === 'string' && attr.trimStart().startsWith('data-lithono-scope'))
+  ) {
+    return [...attrs, ' data-lithono-scope'];
+  }
+  return attrs;
+}
+
 export class LithonoElementRenderer extends LitElementRenderer {
   #rootKind?: RenderRootKind;
+
+  override renderAttributes() {
+    return appendScopeAttribute(this.element, this.tagName, super.renderAttributes());
+  }
 
   private rootKind(): RenderRootKind {
     if (this.#rootKind) return this.#rootKind;

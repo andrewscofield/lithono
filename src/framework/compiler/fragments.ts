@@ -7,6 +7,7 @@ import { cssPublicPath } from './files.ts';
 import type { ExternalElementConfig } from '../config.ts';
 import { resolveUiSdkTagEntry } from '../ui-sdk.ts';
 import { extractExpressions } from './scope.ts';
+import { isHtmlOnlyElementSource } from './css-scope.ts';
 import { diagnostic, interpolations } from './parser.ts';
 import {
   generatedText,
@@ -95,10 +96,7 @@ export function isHtmlOnlyElement(file: string): boolean {
   const resolved = existsSync(posix) ? posix : join(process.cwd(), posix.replace(/^\//, ''));
   if (!existsSync(resolved) || hasSiblingScript(resolved)) return false;
   const source = readFileSync(resolved, 'utf8');
-  if (/\bthis\.[A-Za-z_$]/.test(source)) return true;
-  if (/\s@[a-zA-Z]/.test(source)) return true;
-  if (/\bhtml\s*`/.test(source)) return true;
-  return false;
+  return isHtmlOnlyElementSource(source);
 }
 
 export function isHtmlCssFragment(file: string): boolean {

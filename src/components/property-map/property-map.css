@@ -1,0 +1,2 @@
+:scope { display: block; }
+[data-map-container] { height: 380px; width: 100%; position: relative; overflow: hidden; }

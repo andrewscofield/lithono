@@ -23,6 +23,7 @@ import { resolveUiSdkTagEntry, uiSdkElements } from './ui-sdk.ts';
 import { isElementSourceFile, writeEditorMetadata } from './editor/manifest.ts';
 import { ELEMENT_GLOBS, ELEMENT_WATCH_DIRS } from './element-id.ts';
 import { compileHtmlModule, isTrioHtml } from './compiler/html.ts';
+import { resolveCssScopeTarget, scopeCssForTarget } from './compiler/css-scope.ts';
 import {
   ICON_VIRTUAL_PREFIX,
   RESOLVED_ICON_PREFIX,
@@ -491,6 +492,18 @@ export function lithono(options?: LithonoConfig): Plugin {
       // Preserve their native loaders rather than compiling exported strings.
       if (/[?&](raw|url)(?:&|$)/.test(id)) return null;
       const file = toFsPath(id, root);
+
+      if (file.endsWith('.css') && !/[?&]inline(?:&|$)/.test(id)) {
+        const target = resolveCssScopeTarget(file, {
+          exists: existsSync,
+          read: (path) => readFileSync(path, 'utf8'),
+        });
+        if (target) {
+          const scoped = scopeCssForTarget(code, target);
+          if (scoped.changed) return { code: scoped.code, map: null };
+        }
+        return null;
+      }
 
       if (isComponentTs(file)) {
         const htmlFile = file.replace(/\.ts$/, '.html');

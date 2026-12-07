@@ -94,6 +94,7 @@ export function injectComponentTrioResult(
     const href = hasCss ? cssPublicPath(file) : undefined;
     const styles = [...new Set([...(href ? [href] : []), ...fragmentStyles])];
     if (styles.length) footer.push(`${className}.lithonoStyles = ${JSON.stringify(styles)};`);
+    if (hasCss) footer.push(`${className}.lithonoScope = true;`);
   }
   if (!analysis.hasCustomElement && className && analysis.classNode && expectedTag.includes('-')) {
     addImport(`import { defineFromFilename } from 'lithono/client';`);

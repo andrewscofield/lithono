@@ -122,8 +122,8 @@ export const COMPONENT_SHAPES: Record<ComponentShape, ComponentShapeSpec> = {
         tone: 'auto',
       },
       {
-        title: 'Attach .css → static lithonoStyles',
-        detail: 'Links stock-counter.css so SSR inlines or loads it once per route.',
+        title: 'Scope & attach .css → static lithonoStyles',
+        detail: 'Wraps stock-counter.css in @scope (stock-counter) to ([data-lithono-scope] > *) and stamps data-lithono-scope on the host.',
         tone: 'auto',
       },
       {
@@ -144,10 +144,11 @@ export const COMPONENT_SHAPES: Record<ComponentShape, ComponentShapeSpec> = {
       '  return html`<div class="counter">...</div>`;',
       '};',
       "StockCounter.lithonoStyles = ['/src/components/stock-counter/stock-counter.css'];",
+      'StockCounter.lithonoScope = true;',
       "defineFromFilename('stock-counter', StockCounter);",
     ],
     domPreview: [
-      '<stock-counter>',
+      '<stock-counter data-lithono-scope>',
       '  <div class="counter">',
       '    <span>1 of 8</span>',
       '    <button>+1</button>',
@@ -205,8 +206,8 @@ export const COMPONENT_SHAPES: Record<ComponentShape, ComponentShapeSpec> = {
         tone: 'untouched',
       },
       {
-        title: 'Attach .css → static lithonoStyles',
-        detail: 'If a sibling .css file exists, Lithono still collects it for the route automatically.',
+        title: 'Scope & attach .css → static lithonoStyles',
+        detail: 'Automatically wraps sibling .css in native @scope (stock-counter) donut scoping and collects it for the route.',
         tone: 'auto',
       },
       {
@@ -225,10 +226,11 @@ export const COMPONENT_SHAPES: Record<ComponentShape, ComponentShapeSpec> = {
       '  }',
       '}',
       "StockCounter.lithonoStyles = ['/src/components/stock-counter/stock-counter.css'];",
+      'StockCounter.lithonoScope = true;',
       "defineFromFilename('stock-counter', StockCounter);",
     ],
     domPreview: [
-      '<stock-counter>',
+      '<stock-counter data-lithono-scope>',
       '  <div class="counter">',
       '    <span>1 of 8</span>',
       '    <button>+1</button>',
@@ -292,6 +294,7 @@ export const COMPONENT_SHAPES: Record<ComponentShape, ComponentShapeSpec> = {
       "  static root = 'light';",
       '  static properties = { label: { type: String } };',
       "  static lithonoStyles = ['/src/components/ui/book-badge/book-badge.css'];",
+      '  static lithonoScope = true;',
       '  render() {',
       '    return html`<span class="book-badge">${this.label}</span>`;',
       '  }',
@@ -299,7 +302,7 @@ export const COMPONENT_SHAPES: Record<ComponentShape, ComponentShapeSpec> = {
       "redefineCustomElement('book-badge', GeneratedBookBadge);",
     ],
     domPreview: [
-      '<book-badge label="In stock">',
+      '<book-badge label="In stock" data-lithono-scope>',
       '  <span class="book-badge">In stock</span>',
       '</book-badge>',
     ],

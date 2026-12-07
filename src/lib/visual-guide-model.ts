@@ -228,7 +228,7 @@ export const VISUAL_FILES: readonly VisualFileSpec[] = [
     path: 'src/pages/layout.css',
     layer: 'css',
     runtime: 'ssr',
-    shortRole: 'Shared bar and page-width styling',
+    shortRole: 'Unscoped global bar, layout, and utility styling',
     lines: [
       { text: '.shop-bar { font-weight: 700; padding: 12px; }' },
       { text: '.shop-main { max-width: 44rem; margin: auto; }' },
@@ -274,7 +274,7 @@ export const VISUAL_FILES: readonly VisualFileSpec[] = [
     path: 'src/pages/books/[slug]/page.css',
     layer: 'css',
     runtime: 'ssr',
-    shortRole: 'Styles the book card container',
+    shortRole: 'Auto-scoped to this page via native @scope',
     lines: [
       { text: '.book-card { padding: 1.25rem; border-radius: 16px; }' },
       { text: '.book-card h1 { margin: 0.5rem 0; }' },
@@ -303,7 +303,7 @@ export const VISUAL_FILES: readonly VisualFileSpec[] = [
     path: 'src/components/ui/book-badge/book-badge.css',
     layer: 'css',
     runtime: 'ssr',
-    shortRole: 'Automatically collected with the route CSS',
+    shortRole: 'Auto-scoped to <book-badge> and collected with route CSS',
     lines: [{ text: '.book-badge { border-radius: 999px; font-weight: 600; }' }],
   },
   {
@@ -344,7 +344,7 @@ export const VISUAL_FILES: readonly VisualFileSpec[] = [
     path: 'src/components/stock-counter/stock-counter.css',
     layer: 'css',
     runtime: 'ssr',
-    shortRole: 'Attached to StockCounter.lithonoStyles',
+    shortRole: 'Auto-scoped to <stock-counter> via StockCounter.lithonoStyles',
     lines: [{ text: '.counter { display: flex; gap: 0.75rem; align-items: center; }' }],
   },
 ];

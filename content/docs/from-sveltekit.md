@@ -53,11 +53,13 @@ Svelte runes such as `$state` and `$derived` are compiler features. Lithono does
 
 Use `connectedCallback` and `disconnectedCallback` for element lifecycle resources, calling the superclass lifecycle when extending Lit. Release subscriptions, observers, and third-party widgets on disconnect.
 
-## CSS scoping is a real difference
+## CSS scoping uses native `@scope`
 
-Svelte compiles component styles with scoping behavior. An adjacent Lithono `.css` file does not automatically rewrite selectors for light-DOM isolation.
+Svelte compiles component styles by adding hash classes to elements and selectors. Lithono achieves the same trio isolation for `page.css`, `error.css`, `not-found.css`, and component/fragment `.css` files using **native CSS `@scope` donut scoping** (`@scope (<tag>) to ([data-lithono-scope] > *)`)—with zero hash-class noise on inner elements and zero specificity bump.
 
-Use root-qualified selectors, shared tokens, and deliberate cascade organization. Choose shadow DOM where actual style encapsulation is useful. Global selectors cannot reach into another component's shadow root.
+Unlike SvelteKit `+layout.svelte`, Lithono leaves `layout.css` and `@import`ed stylesheets unscoped so design tokens, typography, and Light-DOM utility classes cascade cleanly into child pages and components. Use `:scope` for the host element, top-level `@scope (:root)` when a trio intentionally needs a global rule, and Shadow DOM where hard runtime encapsulation is required.
+
+See [styling overview](/docs/styling) for details.
 
 ## Runtime capabilities differ
 

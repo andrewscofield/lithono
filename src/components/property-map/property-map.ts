@@ -3,6 +3,7 @@ import { customElement, property, state } from 'lit/decorators.js';
 import { LithonoElement, subscribeValues } from 'lithono/client';
 import type { Map as LibreMap, Marker } from 'maplibre-gl';
 import type { Property } from '../../server/repositories/properties.ts';
+import './property-map.css';
 
 export type MapPoint = Pick<Property, 'id' | 'address' | 'latitude' | 'longitude'>;
 

@@ -131,7 +131,7 @@ test('legacy bare-identifier HTML+CSS fragment continues to inline for backwards
 
     const compiled = compileHtmlModule(pageHtml, pageSource);
     parseModule(compiled.code);
-    assert.match(compiled.code, /<header class="banner"><h1>\$\{"About Us"\}<\/h1><\/header>/);
+    assert.match(compiled.code, /<header class="banner" data-lithono-scope="page-banner"><h1>\$\{"About Us"\}<\/h1><\/header>/);
     assert.match(compiled.code, /\/src\/components\/partials\/page-banner\/page-banner\.css/);
   });
 });

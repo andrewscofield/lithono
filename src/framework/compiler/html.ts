@@ -42,6 +42,7 @@ import {
   rewriteFragmentMapped,
 } from './fragments.ts';
 import { ICON_VIRTUAL_PREFIX, resolveIconPath } from './icons.ts';
+import { LITHONO_SCOPE_ATTR } from './css-scope.ts';
 
 type ChildNode = DefaultTreeAdapterMap['childNode'];
 type Element = DefaultTreeAdapterMap['element'];
@@ -164,6 +165,46 @@ function unwrapExpr(value: string): string {
     return trimmed.slice(2, -1).trim();
   }
   return trimmed;
+}
+
+function stampFragmentScopeMapped(input: MappedText, tagName: string): MappedText {
+  const source = input.text;
+  const masked = maskExpressions(source, 'fragment.html').replace(
+    /<(\/?)(lithono-if|lithono-each)(?=[\s>])/g,
+    (_, slash: string, name: string) => `<${slash}${'template'.padEnd(name.length)}`
+  );
+  const context = parseFragment('<template></template>').childNodes[0] as Template;
+  const ast = parseFragment(context, masked, { sourceCodeLocationInfo: true });
+  const insertions: number[] = [];
+
+  function walkTopLevel(nodes: ChildNode[]): void {
+    for (const node of nodes) {
+      if (isTemplate(node)) {
+        const offset = node.sourceCodeLocation?.startOffset;
+        const directive =
+          offset == null ? undefined : /^<(lithono-if|lithono-each)(?=[\s>])/.exec(source.slice(offset))?.[1];
+        if (directive) walkTopLevel(node.content.childNodes);
+        continue;
+      }
+      if (!isElement(node)) continue;
+      if (VIRTUAL_TAGS.has(node.nodeName)) continue;
+      if (node.attrs.some((attr) => attr.name === LITHONO_SCOPE_ATTR)) continue;
+      const startTag = node.sourceCodeLocation?.startTag;
+      if (!startTag) continue;
+      const closeAt = startTag.endOffset - 1;
+      const insertAt = closeAt > startTag.startOffset && source[closeAt - 1] === '/' ? closeAt - 1 : closeAt;
+      insertions.push(insertAt);
+    }
+  }
+
+  walkTopLevel(ast.childNodes);
+  if (insertions.length === 0) return input;
+  const attrText = ` ${LITHONO_SCOPE_ATTR}=${JSON.stringify(tagName)}`;
+  let result = input;
+  for (const pos of insertions.sort((a, b) => b - a)) {
+    result = replaceText(result, pos, pos, generatedText(attrText));
+  }
+  return result;
 }
 
 function repeatKeyExpr(as: string, key: string): string {
@@ -325,8 +366,11 @@ function transformBody(
           originalText(fragmentSource, fragment.htmlFile),
           bindings
         );
+        const scopedPruned = fragment.cssHref
+          ? stampFragmentScopeMapped(pruned, node.nodeName)
+          : pruned;
         const bound = rewriteFragmentMapped(
-          pruned,
+          scopedPruned,
           bindings,
           sliceText(input, loc.startTag.endOffset, loc.endTag.startOffset),
           bindingMappings
@@ -710,13 +754,16 @@ export function compileHtmlModule(file: string, source: string, kind?: CompileKi
   if (isHtmlCssFragment(file)) {
     const tagName = tagFromModuleId(file);
     assertFragmentExpressions(source, file);
+    const cssHref = siblingCssHref(file);
+    const scopedSource = cssHref
+      ? stampFragmentScopeMapped(originalText(source, file), tagName).text
+      : source;
     const {
       html: body,
       watchFiles,
       fragmentStyles,
       childTags,
-    } = transformBody(source, 'component', undefined, file);
-    const cssHref = siblingCssHref(file);
+    } = transformBody(scopedSource, 'component', undefined, file);
     const styles = [...new Set([...(cssHref ? [cssHref] : []), ...fragmentStyles])];
     const code = `export const tagName = ${JSON.stringify(tagName)};\nexport const hydrate = false;\nexport const lithonoStyles = ${JSON.stringify(styles)};\nexport const lithonoChildTags = ${JSON.stringify([...childTags])};\nexport const fragment = ${JSON.stringify(body)};\n`;
     parseJavaScript(code, `${file}.generated.js`);
@@ -813,6 +860,7 @@ ${loaderKeys.map((key) => `    const ${key} = data[${JSON.stringify(key)}];`).jo
 `;
 
   const cssHref = options.cssUrl;
+  const hasOwnCss = Boolean(cssHref) && kind !== 'layout';
   const styles = [...new Set([...(cssHref ? [cssHref] : []), ...fragmentStyles])];
   const stylesLiteral = JSON.stringify(styles);
 
@@ -852,12 +900,14 @@ ${extraImports ? `${extraImports}\n` : ''}
 export const tagName = ${JSON.stringify(tagName)};
 export const hydrate = ${hydrate ? 'true' : 'false'};
 export const lithonoStyles = ${stylesLiteral};
+export const lithonoScope = ${hasOwnCss ? 'true' : 'false'};
 export const lithonoChildTags = ${childTagsLiteral};
 
 export default class ${className} extends ${baseClass} {
   static tagName = tagName;
   static hydrate = hydrate;
   static lithonoStyles = lithonoStyles;
+  static lithonoScope = lithonoScope;
   static lithonoChildTags = lithonoChildTags;
 ${componentStatics}
   render() {

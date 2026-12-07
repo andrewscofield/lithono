@@ -3,6 +3,7 @@
  */
 import type { LithonoData } from '../types.ts';
 import type { ResolvedAssets } from './assets.ts';
+import { resolveCssScopeTarget, scopeCssForTarget } from '../compiler/css-scope.ts';
 import { productionDocument } from './production.ts';
 
 interface NodeFs {
@@ -55,18 +56,33 @@ function isWithinRoot(target: string, root: string): boolean {
 const CSS_IMPORT = /@import\s+(?:url\(\s*)?['"]([^'"]+)['"]\s*\)?\s*;/g;
 
 /** Inline relative `@import`s so a `<style>` tag does not depend on the CSS file URL. */
-function readCssFile(file: string, seen: Set<string>, io: { fs: NodeFs; path: NodePath }, cwd: string): string {
+function readCssFile(
+  file: string,
+  seen: Set<string>,
+  io: { fs: NodeFs; path: NodePath },
+  cwd: string,
+  isRoot = true
+): string {
   const abs = io.path.resolve(file);
   if (!isWithinRoot(abs, cwd) || seen.has(abs) || !io.fs.existsSync(abs)) return '';
   seen.add(abs);
-  const text = io.fs.readFileSync(abs, 'utf8');
+  let text = io.fs.readFileSync(abs, 'utf8');
+  if (isRoot) {
+    const target = resolveCssScopeTarget(abs, {
+      exists: (path) => io.fs.existsSync(path),
+      read: (path) => io.fs.readFileSync(path, 'utf8'),
+    });
+    if (target) {
+      text = scopeCssForTarget(text, target).code;
+    }
+  }
   return text.replace(CSS_IMPORT, (original, spec: string) => {
     if (!spec.startsWith('.') && !spec.startsWith('/')) return original;
     const target = spec.startsWith('/')
       ? io.path.resolve(cwd, spec.replace(/^\//, ''))
       : io.path.resolve(io.path.dirname(abs), spec);
     if (!isWithinRoot(target, cwd)) return original;
-    return readCssFile(target, seen, io, cwd);
+    return readCssFile(target, seen, io, cwd, false);
   });
 }
 
