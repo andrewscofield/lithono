@@ -926,3 +926,85 @@ test('lithono/webmcp polyfills document.modelContext so @ui-sdk/web/agent regist
     }
   }
 });
+
+test('WebMcpAdapter prefers document.modelContext, forwards outputSchema, and suppresses AbortError from async registerTool()', async () => {
+  const savedGlobals = new Map<string, PropertyDescriptor | undefined>();
+  for (const key of ['window', 'navigator', 'document']) {
+    savedGlobals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+  }
+
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => {
+    unhandled.push(reason);
+  };
+  process.on('unhandledRejection', onUnhandled);
+
+  try {
+    const docTools: NativeModelContextTool[] = [];
+    const navTools: NativeModelContextTool[] = [];
+    let abortFired = false;
+
+    const fakeDoc = {
+      modelContext: {
+        registerTool(tool: NativeModelContextTool, options?: { signal?: AbortSignal }) {
+          docTools.push(tool);
+          return new Promise<void>((_resolve, reject) => {
+            options?.signal?.addEventListener(
+              'abort',
+              () => {
+                abortFired = true;
+                reject(new DOMException('signal is aborted without reason', 'AbortError'));
+              },
+              { once: true }
+            );
+          });
+        },
+      },
+    };
+    const fakeNav = {
+      modelContext: {
+        registerTool(tool: NativeModelContextTool) {
+          navTools.push(tool);
+        },
+      },
+    };
+
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: fakeDoc });
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: fakeNav });
+
+    const adapter = getWebMcpAdapter();
+    const dispose = adapter.register(
+      defineWebMcpTool({
+        name: 'async_beta_tool',
+        description: 'Chrome WebMCP Beta async tool',
+        inputSchema: { type: 'object', properties: { q: { type: 'string' } } },
+        outputSchema: { type: 'object', properties: { count: { type: 'integer' } } },
+        execute: () => ({ count: 3 }),
+      })
+    );
+
+    assert.equal(docTools.length, 1, 'should register on document.modelContext first');
+    assert.equal(navTools.length, 0, 'should not use deprecated navigator.modelContext when document.modelContext exists');
+    assert.deepEqual(docTools[0].outputSchema, {
+      type: 'object',
+      properties: { count: { type: 'integer' } },
+    });
+    assert.deepEqual(adapter.listTools()[0]?.outputSchema, {
+      type: 'object',
+      properties: { count: { type: 'integer' } },
+    });
+
+    // Abort while registerTool() promise is still pending -> must NOT produce an unhandled AbortError
+    dispose();
+    assert.equal(abortFired, true);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+    for (const [key, desc] of savedGlobals) {
+      if (desc) Object.defineProperty(globalThis, key, desc);
+      else delete (globalThis as Record<string, unknown>)[key];
+    }
+  }
+});

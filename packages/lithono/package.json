@@ -24,6 +24,7 @@
     ".": { "types": "./dist/src/framework/index.d.ts", "default": "./dist/src/framework/index.js" },
     "./client": { "types": "./dist/src/framework/client/index.d.ts", "default": "./dist/src/framework/client/index.js" },
     "./client/bootstrap": { "types": "./dist/src/framework/client/bootstrap.d.ts", "default": "./dist/src/framework/client/bootstrap.js" },
+    "./client/hmr": { "types": "./dist/src/framework/client/hmr.d.ts", "default": "./dist/src/framework/client/hmr.js" },
     "./server": { "types": "./dist/src/framework/server/index.d.ts", "default": "./dist/src/framework/server/index.js" },
     "./config": { "types": "./dist/src/framework/config.d.ts", "default": "./dist/src/framework/config.js" },
     "./url": { "types": "./dist/src/framework/url.d.ts", "default": "./dist/src/framework/url.js" },
@@ -32,7 +33,8 @@
     "./auth/client": { "types": "./dist/src/framework/auth/client.d.ts", "default": "./dist/src/framework/auth/client.js" },
     "./animate": { "types": "./dist/src/framework/animate/index.d.ts", "default": "./dist/src/framework/animate/index.js" },
     "./ui": { "types": "./dist/src/framework/ui/index.d.ts", "default": "./dist/src/framework/ui/index.js" },
-    "./webmcp": { "types": "./dist/src/framework/webmcp/index.d.ts", "default": "./dist/src/framework/webmcp/index.js" }
+    "./webmcp": { "types": "./dist/src/framework/webmcp/index.d.ts", "default": "./dist/src/framework/webmcp/index.js" },
+    "./prettier": { "types": "./dist/src/framework/prettier.d.ts", "default": "./dist/src/framework/prettier.js" }
   },
   "scripts": { "build": "node ../../tools/build-package.mjs", "prepack": "pnpm build" },
   "dependencies": {
@@ -55,12 +57,14 @@
     "better-auth": "^1.7.0",
     "animejs": "^4.5.0",
     "@ui-sdk/core": "^0.1.0-beta.6",
-    "@ui-sdk/web": "^0.1.0-beta.6"
+    "@ui-sdk/web": "^0.1.0-beta.6",
+    "prettier": "^3.0.0"
   },
   "peerDependenciesMeta": {
     "better-auth": { "optional": true },
     "animejs": { "optional": true },
     "@ui-sdk/core": { "optional": true },
-    "@ui-sdk/web": { "optional": true }
+    "@ui-sdk/web": { "optional": true },
+    "prettier": { "optional": true }
   }
 }

@@ -44,6 +44,9 @@ export class LithonoPage extends Lithono(LitElement) {
   #formController = new FormSubmitController(this);
   #pageMcpCleanups: Array<() => void> = [];
   #pageMcpConnected = false;
+  #lastMcpDescriptors?: unknown;
+  #lastMcpUrl?: unknown;
+  #lastMcpPath?: string;
   #uiBridgeCleanup?: () => void;
 
   constructor() {
@@ -63,6 +66,9 @@ export class LithonoPage extends Lithono(LitElement) {
 
   override disconnectedCallback() {
     this.#pageMcpConnected = false;
+    this.#lastMcpDescriptors = undefined;
+    this.#lastMcpUrl = undefined;
+    this.#lastMcpPath = undefined;
     this.#unregisterPageWebMcpTools();
     this.#uiBridgeCleanup?.();
     this.#uiBridgeCleanup = undefined;
@@ -105,7 +111,13 @@ export class LithonoPage extends Lithono(LitElement) {
     if (['descriptors', 'path', 'url', 'failure'].some((key) => changed.has(key))) {
       this.providedActions = this.actionMap;
     }
-    if (this.#pageMcpConnected && ['descriptors', 'path', 'url'].some((key) => changed.has(key))) {
+    if (
+      this.#pageMcpConnected &&
+      ['descriptors', 'path', 'url'].some((key) => changed.has(key)) &&
+      (this.#lastMcpDescriptors !== this.descriptors ||
+        this.#lastMcpUrl !== this.url ||
+        this.#lastMcpPath !== this.path)
+    ) {
       this.#syncPageWebMcpTools();
     }
   }
@@ -142,6 +154,9 @@ export class LithonoPage extends Lithono(LitElement) {
   #syncPageWebMcpTools() {
     this.#unregisterPageWebMcpTools();
     if (!this.#pageMcpConnected) return;
+    this.#lastMcpDescriptors = this.descriptors;
+    this.#lastMcpUrl = this.url;
+    this.#lastMcpPath = this.path;
 
     const config = getWebMcpConfig();
     const boot = getLithonoData();

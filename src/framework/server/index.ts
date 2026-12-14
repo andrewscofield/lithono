@@ -163,6 +163,20 @@ function collectHydrateModules(route: ResolvedRoute, renderedTags: string[], reg
   return [...new Set(modules)];
 }
 
+function computeAuthKey(user: LithonoData['user'] | null | undefined, session: unknown): string {
+  const userId = user?.id ?? '';
+  const sessionObj = session && typeof session === 'object' ? (session as Record<string, unknown>) : null;
+  const sessionId = typeof sessionObj?.id === 'string' ? sessionObj.id : '';
+  const impersonatedBy = typeof sessionObj?.impersonatedBy === 'string' ? sessionObj.impersonatedBy : '';
+  return `${userId}:${sessionId}:${impersonatedBy}`;
+}
+
+interface LayoutNavigationContext {
+  mountedLayouts: string[];
+  fromPath?: string;
+  clientAuthKey?: string;
+}
+
 function buildTree(
   route: ResolvedRoute,
   pageData: unknown,
@@ -172,7 +186,8 @@ function buildTree(
   actions: ReturnType<typeof toActionDescriptors>,
   publicData: Pick<LithonoData, 'user' | 'session'>,
   failure?: ActionFailureContext,
-  element = route.pageElement
+  element = route.pageElement,
+  retainedLayouts?: boolean[]
 ) {
   if (!element) {
     throw new Error(`Lithono: ${route.filePath} is missing a page.html`);
@@ -183,8 +198,13 @@ function buildTree(
   for (let i = route.layouts.length - 1; i >= 0; i--) {
     const layout = route.layouts[i];
     if (!layout) continue;
+    const id = layoutIdentity(layout.filePath);
+    if (retainedLayouts?.[i]) {
+      tree = html`<div data-lithono-layout-id=${id}>${tree}</div>`;
+      continue;
+    }
     const tag = unsafeStatic(layout.element.tagName);
-    tree = html`<${tag} data-lithono-layout-id=${layoutIdentity(layout.filePath)} .data=${layoutData[i]} .params=${params} .url=${ctx.url} .path=${ctx.url.pathname} .pageChildren=${tree}>${renderLight()}</${tag}>`;
+    tree = html`<${tag} data-lithono-layout-id=${id} .data=${layoutData[i]} .params=${params} .url=${ctx.url} .path=${ctx.url.pathname} .pageChildren=${tree}>${renderLight()}</${tag}>`;
   }
   return tree;
 }
@@ -194,22 +214,69 @@ function layoutIdentity(filePath: string): string {
   return path.split('/src/pages/').at(-1)!.replace(/\.(html|ts)$/, '');
 }
 
-async function loadState(route: ResolvedRoute, ctx: RequestContext, options: LithonoAppOptions, failure?: ActionFailureContext, jobs: RegionJob[] = []) {
+async function loadState(
+  route: ResolvedRoute,
+  ctx: RequestContext,
+  options: LithonoAppOptions,
+  failure?: ActionFailureContext,
+  jobs: RegionJob[] = [],
+  navOpts?: LayoutNavigationContext
+) {
+  const user = jsonData((await options.auth?.publicUser?.(ctx)) ?? null, 'auth.publicUser');
+  const session = jsonData((await options.auth?.publicSession?.(ctx)) ?? null, 'auth.publicSession');
+  const currentAuthKey = computeAuthKey(user, session);
+
+  const retainedFlags = route.layouts.map(() => false);
+  if (navOpts && navOpts.mountedLayouts.length > 0 && navOpts.clientAuthKey === currentAuthKey) {
+    for (let i = 0; i < route.layouts.length; i++) {
+      const layout = route.layouts[i];
+      if (!layout) break;
+      if (layoutIdentity(layout.filePath) !== navOpts.mountedLayouts[i]) break;
+      if (layout.module.revalidate === 'always') break;
+      if (layout.module.shouldRevalidate) {
+        const should = await layout.module.shouldRevalidate({
+          ...ctx,
+          fromPath: navOpts.fromPath,
+          toPath: ctx.url.pathname,
+        });
+        if (should) break;
+      }
+      retainedFlags[i] = true;
+    }
+  }
+
+  const layoutPromises = route.layouts.map((layout, index) => {
+    if (retainedFlags[index]) {
+      return layout.module.refresh ? layout.module.refresh(ctx) : Promise.resolve(undefined);
+    }
+    return layout.module.loader?.(ctx);
+  });
+
   const loaded = await Promise.all([
-    ...route.layouts.map((layout) => layout.module.loader?.(ctx)),
+    ...layoutPromises,
     route.page.loader?.(ctx),
   ]);
   const layoutData = jsonData(loaded.slice(0, -1), 'layout loaders');
   return {
-    data: jsonData(extractRegions(loaded.at(-1), route.page.regions, jobs), 'page loader'), layoutData,
+    data: jsonData(extractRegions(loaded.at(-1), route.page.regions, jobs), 'page loader'),
+    layoutData,
+    retainedFlags,
     ...(jobs.length ? { streamId: crypto.randomUUID() } : {}),
-    layouts: route.layouts.map((layout, index) => ({ id: layoutIdentity(layout.filePath), data: layoutData[index] })),
+    layouts: route.layouts.map((layout, index) => {
+      const id = layoutIdentity(layout.filePath);
+      if (retainedFlags[index]) {
+        return layout.module.refresh
+          ? { id, data: layoutData[index], retained: true, patch: true }
+          : { id, data: undefined, retained: true };
+      }
+      return { id, data: layoutData[index] };
+    }),
     params: ctx.params, path: ctx.url.pathname, url: ctx.url.href,
     failure: failure ? jsonData(failure, 'action failure') : null,
     actions: toActionMeta(route.page.actions, route.page.mcp),
     ...(route.page.mcp !== undefined ? { mcp: route.page.mcp } : {}),
-    user: jsonData((await options.auth?.publicUser?.(ctx)) ?? null, 'auth.publicUser'),
-    session: jsonData((await options.auth?.publicSession?.(ctx)) ?? null, 'auth.publicSession'),
+    user,
+    session,
   };
 }
 
@@ -258,14 +325,33 @@ async function renderRoute(
   error?: unknown
 ) {
   const ctx = buildRequestContext(c, params, locals, { error, url: failure ? pageUrlForRevalidate(c) : undefined });
+  const isRevalidateRequest =
+    c.req.header('X-Lithono-Revalidate') === '1' || (wantsJson(c) && Boolean(c.req.header('X-Lithono-Revalidate')));
+  const mountedHeader = c.req.header('X-Lithono-Mounted-Layouts');
+  const navOpts: LayoutNavigationContext | undefined =
+    !isRevalidateRequest && !failure && mountedHeader
+      ? {
+          mountedLayouts: mountedHeader.split(',').map((s) => s.trim()).filter(Boolean),
+          fromPath: c.req.header('X-Lithono-From') || undefined,
+          clientAuthKey: c.req.header('X-Lithono-Auth-Key') ?? '',
+        }
+      : undefined;
+
   const jobs: RegionJob[] = [];
-  const state = await loadState(route, ctx, options, failure, jobs);
+  const state = await loadState(route, ctx, options, failure, jobs, navOpts);
   const knownTags = new Set<string>();
   const renderRegion = createRegionRenderer(state, registry, knownTags);
   const updates = jobs.length ? regionFrames(jobs, c.req.raw.signal, renderRegion) : undefined;
 
-  if (c.req.header('X-Lithono-Revalidate') === '1' || (wantsJson(c) && c.req.header('X-Lithono-Revalidate'))) {
-    c.header('Vary', 'Accept, X-Lithono-Revalidate');
+  const existingVary = c.res.headers.get('Vary');
+  const varyValues = new Set((existingVary ? existingVary.split(',') : []).map((v) => v.trim()).filter(Boolean));
+  varyValues.add('X-Lithono-Mounted-Layouts');
+  varyValues.add('X-Lithono-Auth-Key');
+
+  if (isRevalidateRequest) {
+    varyValues.add('Accept');
+    varyValues.add('X-Lithono-Revalidate');
+    c.header('Vary', [...varyValues].join(', '));
     c.header('Cache-Control', 'private, no-store');
     c.header('X-Content-Type-Options', 'nosniff');
     if (updates && c.req.header('Accept')?.includes(streamMediaType)) {
@@ -273,6 +359,8 @@ async function renderRoute(
     }
     return c.json(await collectRefresh(state, updates));
   }
+
+  c.header('Vary', [...varyValues].join(', '));
 
   const pageData = state.data;
   const layoutData = state.layoutData;
@@ -293,7 +381,18 @@ async function renderRoute(
 
   const actions = toActionDescriptors(ctx.url.pathname, route.page.actions, route.page.mcp);
   const publicData = { user: state.user, session: state.session };
-  const template = buildTree(route, pageData, layoutData, params, ctx, actions, publicData, state.failure ?? undefined);
+  const template = buildTree(
+    route,
+    pageData,
+    layoutData,
+    params,
+    ctx,
+    actions,
+    publicData,
+    state.failure ?? undefined,
+    route.pageElement,
+    state.retainedFlags
+  );
   const rendered = await runWithSsrData(
     {
       ...state,

@@ -17,6 +17,7 @@ export interface WebMcpDecoratorOptions<TInput = Record<string, unknown>> {
   name?: string;
   description: string;
   inputSchema?: WebMcpJsonSchema;
+  outputSchema?: WebMcpJsonSchema;
   schema?: StandardSchemaV1<unknown, TInput>;
   annotations?: WebMcpAnnotations;
 }
@@ -136,6 +137,7 @@ export interface WebMcpControllerTool {
   name: string;
   description: string;
   inputSchema?: WebMcpJsonSchema;
+  outputSchema?: WebMcpJsonSchema;
   schema?: StandardSchemaV1<unknown, unknown>;
   annotations?: WebMcpAnnotations;
   source?: 'page-action' | 'component' | 'url-state' | 'custom';
@@ -175,6 +177,7 @@ export class WebMcpController implements ReactiveController {
       name: tool.name,
       description: tool.description,
       inputSchema: tool.inputSchema,
+      outputSchema: tool.outputSchema,
       schema: tool.schema as StandardSchemaV1<unknown, unknown> | undefined,
       annotations: tool.annotations,
       source: tool.source ?? 'component',
@@ -233,6 +236,7 @@ export class WebMcpController implements ReactiveController {
           name: resolvedName,
           description: tool.description,
           inputSchema: tool.inputSchema,
+          outputSchema: tool.outputSchema,
           schema: tool.schema,
           annotations: tool.annotations,
           source: tool.source ?? 'component',
@@ -255,6 +259,7 @@ export class WebMcpController implements ReactiveController {
       name: meta.options.name ?? defaultName,
       description: meta.options.description,
       inputSchema: meta.options.inputSchema,
+      outputSchema: meta.options.outputSchema,
       schema: meta.options.schema,
       annotations: meta.options.annotations,
       source: 'component',

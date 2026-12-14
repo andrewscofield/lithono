@@ -87,26 +87,51 @@ function readCssFile(
 }
 
 /** Concatenate stylesheet files from disk so they can be inlined into `<style>`. */
-export function readCssFiles(hrefs: string[], root?: string): string {
+export function readCssFileWithDeps(
+  href: string,
+  root?: string
+): { href: string; css: string; deps: string[] } | null {
   const io = nodeFsAndPath();
-  if (!io) return '';
+  if (!io) return null;
   const cwd = root ?? (typeof process !== 'undefined' && typeof process.cwd === 'function' ? process.cwd() : '/');
-  const parts: string[] = [];
+  const rel = href.replace(/^\//, '');
+  const candidates = [io.path.resolve(cwd, rel), io.path.resolve(cwd, href)];
   const seen = new Set<string>();
-  for (const href of hrefs) {
-    const rel = href.replace(/^\//, '');
-    const candidates = [io.path.resolve(cwd, rel), io.path.resolve(cwd, href)];
-    for (const file of candidates) {
-      if (!io.fs.existsSync(file)) continue;
-      try {
-        parts.push(readCssFile(file, seen, io, cwd));
-        break;
-      } catch {
-        // skip unreadable files; the `<link>` fallback still loads them
-      }
+  for (const file of candidates) {
+    if (!io.fs.existsSync(file)) continue;
+    try {
+      const css = readCssFile(file, seen, io, cwd);
+      const normalizedHref = href.startsWith('/') ? href : `/${rel}`;
+      return {
+        href: normalizedHref,
+        css,
+        deps: [...seen].map((dep) => dep.replaceAll('\\', '/')),
+      };
+    } catch {
+      // skip unreadable files; the `<link>` fallback still loads them
     }
   }
-  return parts.join('\n');
+  return null;
+}
+
+export function readCssFileEntries(
+  hrefs: string[],
+  root?: string
+): Array<{ href: string; css: string }> {
+  const entries: Array<{ href: string; css: string }> = [];
+  for (const href of hrefs) {
+    const resolved = readCssFileWithDeps(href, root);
+    if (resolved && resolved.css.trim()) {
+      entries.push({ href: resolved.href, css: resolved.css });
+    }
+  }
+  return entries;
+}
+
+export function readCssFiles(hrefs: string[], root?: string): string {
+  return readCssFileEntries(hrefs, root)
+    .map((entry) => entry.css)
+    .join('\n');
 }
 
 /** Fallback envelope when the app has no `src/app.html`. */

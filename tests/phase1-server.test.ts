@@ -288,3 +288,135 @@ test('auth public projections default to null and match SSR helpers, page proper
     assert.equal(sessionCalls, projected ? 1 : 0);
   }
 });
+
+test('mounted layouts skip loader() on SPA navigation by default, support refresh(), revalidate, shouldRevalidate, and auth changes', async () => {
+  class CachedLayout extends LitElement {
+    static tagName = 'phase1-cached-layout';
+    static root = 'light';
+    data!: { heavy: string; currentPath?: string };
+    pageChildren?: unknown;
+    override render() {
+      return html`<aside data-heavy="${this.data.heavy}" data-path="${this.data.currentPath ?? ''}"></aside><main>${this.pageChildren}</main>`;
+    }
+  }
+  class CachedPageA extends LitElement {
+    static tagName = 'phase1-cached-page-a';
+    static root = 'light';
+    override render() { return html`<p>Page A</p>`; }
+  }
+  class CachedPageB extends LitElement {
+    static tagName = 'phase1-cached-page-b';
+    static root = 'light';
+    override render() { return html`<p>Page B</p>`; }
+  }
+  customElements.define(CachedLayout.tagName, CachedLayout);
+  customElements.define(CachedPageA.tagName, CachedPageA);
+  customElements.define(CachedPageB.tagName, CachedPageB);
+
+  let loaderCalls = 0;
+  let refreshCalls = 0;
+  let currentUser = { id: 'u1', email: 'u1@test.local', name: 'User 1' };
+  let currentSession = { id: 's1' };
+  let mode: 'default' | 'always' | 'should-true' | 'should-false' = 'default';
+
+  modules = {
+    '/src/pages/layout.html': { default: CachedLayout },
+    '/src/pages/layout.ts': {
+      loader: () => {
+        loaderCalls++;
+        return { heavy: `heavy-${loaderCalls}`, currentPath: '/a' };
+      },
+      refresh: (ctx) => {
+        refreshCalls++;
+        return { currentPath: ctx.url.pathname };
+      },
+      revalidate: 'mount',
+      shouldRevalidate: (ctx) => {
+        if (mode === 'should-true') return ctx.toPath === '/b';
+        if (mode === 'should-false') return false;
+        return false;
+      },
+    },
+    '/src/pages/a/page.html': { default: CachedPageA },
+    '/src/pages/a/page.ts': { loader: () => ({ ok: true }) },
+    '/src/pages/b/page.html': { default: CachedPageB },
+    '/src/pages/b/page.ts': {
+      loader: () => ({ ok: true }),
+      actions: { ping: { method: 'POST', run: () => 'pong' } } as never,
+    },
+  };
+
+  const app = createApp({
+    inline: 'none',
+    locals: () => ({ user: currentUser, session: currentSession }),
+    auth: {
+      publicUser: (ctx) => ctx.user as { id: string; email: string; name: string },
+      publicSession: (ctx) => ctx.session,
+    },
+  });
+
+  // 1. Initial load runs layout loader
+  const initialRes = await app.request('/a');
+  assert.equal(initialRes.status, 200);
+  assert.equal(loaderCalls, 1);
+  assert.equal(refreshCalls, 0);
+
+  // 2. SPA nav with matching mounted layout & auth key skips loader() and runs refresh()
+  const navRes = await app.request('/b', {
+    headers: {
+      'X-Lithono-Mounted-Layouts': 'layout',
+      'X-Lithono-From': '/a',
+      'X-Lithono-Auth-Key': 'u1:s1:',
+    },
+  });
+  assert.equal(navRes.status, 200);
+  assert.equal(loaderCalls, 1);
+  assert.equal(refreshCalls, 1);
+  const navHtml = await navRes.text();
+  assert.match(navHtml, /<div data-lithono-layout-id="layout">/);
+  const navData = JSON.parse(navHtml.match(/<script[^>]*id="__LITHONO_DATA__"[^>]*>([\s\S]*?)<\/script>/)![1]);
+  assert.deepEqual(navData.layouts, [{ id: 'layout', data: { currentPath: '/b' }, retained: true, patch: true }]);
+
+  // 3. shouldRevalidate returning true forces loader()
+  mode = 'should-true';
+  const revalRes = await app.request('/b', {
+    headers: {
+      'X-Lithono-Mounted-Layouts': 'layout',
+      'X-Lithono-From': '/a',
+      'X-Lithono-Auth-Key': 'u1:s1:',
+    },
+  });
+  assert.equal(revalRes.status, 200);
+  assert.equal(loaderCalls, 2);
+  mode = 'default';
+
+  // 4. Auth key mismatch forces loader()
+  currentUser = { id: 'u2', email: 'u2@test.local', name: 'User 2' };
+  const authChangeRes = await app.request('/b', {
+    headers: {
+      'X-Lithono-Mounted-Layouts': 'layout',
+      'X-Lithono-From': '/a',
+      'X-Lithono-Auth-Key': 'u1:s1:',
+    },
+  });
+  assert.equal(authChangeRes.status, 200);
+  assert.equal(loaderCalls, 3);
+
+  // 5. X-Lithono-Revalidate: 1 and POST actions always run loader()
+  const revalHeaderRes = await app.request('/b', {
+    headers: {
+      'X-Lithono-Revalidate': '1',
+      'X-Lithono-Mounted-Layouts': 'layout',
+      'X-Lithono-Auth-Key': 'u2:s1:',
+    },
+  });
+  assert.equal(revalHeaderRes.status, 200);
+  assert.equal(loaderCalls, 4);
+
+  const actionRes = await app.request('/b?_action=ping', {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+  });
+  assert.equal(actionRes.status, 200);
+  assert.equal(loaderCalls, 5);
+});

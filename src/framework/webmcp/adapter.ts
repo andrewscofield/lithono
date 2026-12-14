@@ -30,6 +30,7 @@ interface StoredTool {
   name: string;
   description: string;
   inputSchema: WebMcpJsonSchema;
+  outputSchema?: WebMcpJsonSchema;
   schema?: WebMcpToolDefinition['schema'];
   annotations?: WebMcpToolDefinition['annotations'];
   source?: WebMcpToolDefinition['source'];
@@ -96,12 +97,21 @@ function isPolyfill(mc: NativeModelContext | undefined): boolean {
   return Boolean(mc && (mc as unknown as Record<symbol, unknown>)[LITHONO_POLYFILL]);
 }
 
+function isAbortError(err: unknown): boolean {
+  return Boolean(
+    err &&
+      typeof err === 'object' &&
+      'name' in err &&
+      (err as { name?: unknown }).name === 'AbortError'
+  );
+}
+
 function getNativeModelContext(): NativeModelContext | undefined {
-  if (typeof navigator !== 'undefined' && navigator.modelContext && !isPolyfill(navigator.modelContext)) {
-    return navigator.modelContext;
-  }
   if (typeof document !== 'undefined' && document.modelContext && !isPolyfill(document.modelContext)) {
     return document.modelContext;
+  }
+  if (typeof navigator !== 'undefined' && navigator.modelContext && !isPolyfill(navigator.modelContext)) {
+    return navigator.modelContext;
   }
   return undefined;
 }
@@ -278,6 +288,7 @@ class DefaultWebMcpAdapter implements WebMcpAdapter {
       name: stored.name,
       description: stored.description,
       inputSchema: stored.inputSchema,
+      ...(stored.outputSchema ? { outputSchema: stored.outputSchema } : {}),
       ...(stored.annotations ? { annotations: stored.annotations } : {}),
       execute: async (input: Record<string, unknown>, client?: { signal?: AbortSignal }) => {
         const result = await this.#invokeStored(stored, input ?? {}, client?.signal);
@@ -327,6 +338,7 @@ class DefaultWebMcpAdapter implements WebMcpAdapter {
       name: normalized.name,
       description: normalized.description,
       inputSchema: normalized.inputSchema ?? { type: 'object', properties: {} },
+      outputSchema: normalized.outputSchema,
       schema: normalized.schema as WebMcpToolDefinition['schema'],
       annotations: normalized.annotations,
       source: normalized.source,
@@ -343,11 +355,27 @@ class DefaultWebMcpAdapter implements WebMcpAdapter {
     const mc = getNativeModelContext();
     if (mc) {
       if (typeof mc.registerTool === 'function') {
-        const maybeDisposer = mc.registerTool(this.#toNativeTool(stored), {
-          signal: controller.signal,
-        });
-        if (typeof maybeDisposer === 'function') {
-          stored.disposer = maybeDisposer;
+        try {
+          const maybeResult = mc.registerTool(this.#toNativeTool(stored), {
+            signal: controller.signal,
+          });
+          if (typeof maybeResult === 'function') {
+            stored.disposer = maybeResult;
+          } else if (
+            maybeResult &&
+            typeof (maybeResult as PromiseLike<unknown>).then === 'function'
+          ) {
+            Promise.resolve(maybeResult).catch((err: unknown) => {
+              if (controller.signal.aborted || isAbortError(err)) {
+                return;
+              }
+              console.error(`[Lithono WebMCP] Failed to register tool "${stored.name}":`, err);
+            });
+          }
+        } catch (err) {
+          if (!controller.signal.aborted && !isAbortError(err)) {
+            console.error(`[Lithono WebMCP] Failed to register tool "${stored.name}":`, err);
+          }
         }
       } else if (typeof mc.provideContext === 'function') {
         this.#syncProvideContext();
@@ -365,13 +393,25 @@ class DefaultWebMcpAdapter implements WebMcpAdapter {
     const stored = this.#tools.get(name);
     if (!stored) return;
     this.#tools.delete(name);
-    stored.disposer?.();
-    stored.controller.abort();
+    try {
+      stored.disposer?.();
+    } catch {
+      // Ignore disposer errors during teardown
+    }
+    try {
+      stored.controller.abort();
+    } catch {
+      // Ignore abort errors during teardown
+    }
 
     const mc = getNativeModelContext();
     if (mc) {
       if (typeof mc.registerTool === 'function') {
-        mc.unregisterTool?.(name);
+        try {
+          mc.unregisterTool?.(name);
+        } catch {
+          // Newer WebMCP runtimes unregister via AbortSignal and may omit or reject unregisterTool
+        }
       } else if (typeof mc.provideContext === 'function') {
         this.#syncProvideContext();
       }
@@ -383,6 +423,7 @@ class DefaultWebMcpAdapter implements WebMcpAdapter {
       name: stored.name,
       description: stored.description,
       inputSchema: stored.inputSchema,
+      ...(stored.outputSchema ? { outputSchema: stored.outputSchema } : {}),
       ...(stored.annotations ? { annotations: stored.annotations } : {}),
       ...(stored.source ? { source: stored.source } : {}),
     }));
@@ -458,23 +499,27 @@ function ensurePolyfill(adapter: WebMcpAdapter): void {
   const hasDoc = typeof document !== 'undefined';
   if (!hasNav && !hasDoc) return;
   if (!globalConfig.fallback) return;
-  if (hasNav && navigator.modelContext && (!hasDoc || document.modelContext)) return;
-
-  const existingNative =
-    (hasNav && navigator.modelContext && !isPolyfill(navigator.modelContext)
-      ? navigator.modelContext
-      : undefined) ??
-    (hasDoc && document.modelContext && !isPolyfill(document.modelContext)
-      ? document.modelContext
-      : undefined);
+  if (getNativeModelContext()) return;
+  if (hasDoc && document.modelContext && (!hasNav || navigator.modelContext)) return;
 
   const polyfill: NativeModelContext & { [LITHONO_POLYFILL]: true } = {
     [LITHONO_POLYFILL]: true,
     registerTool(tool, options) {
+      if (options?.signal?.aborted) {
+        const abortError = new DOMException('signal is aborted without reason', 'AbortError');
+        const rejected: Promise<void> = Promise.reject(abortError);
+        rejected.catch(() => {});
+        return Object.assign(() => {}, {
+          then: rejected.then.bind(rejected),
+          catch: rejected.catch.bind(rejected),
+          finally: rejected.finally.bind(rejected),
+        }) as (() => void) & Promise<void>;
+      }
       const unregister = adapter.register({
         name: tool.name,
         description: tool.description,
         inputSchema: tool.inputSchema,
+        outputSchema: tool.outputSchema,
         annotations: tool.annotations,
         source: 'custom',
         execute: (input, ctx) => tool.execute(input, { signal: ctx.signal }),
@@ -497,6 +542,7 @@ function ensurePolyfill(adapter: WebMcpAdapter): void {
           name: tool.name,
           description: tool.description,
           inputSchema: tool.inputSchema,
+          outputSchema: tool.outputSchema,
           annotations: tool.annotations,
           source: 'custom',
           execute: (input, ctx) => tool.execute(input, { signal: ctx.signal }),
@@ -508,27 +554,26 @@ function ensurePolyfill(adapter: WebMcpAdapter): void {
     },
   };
 
-  const targetModelContext = existingNative ?? polyfill;
-  if (hasNav && !navigator.modelContext) {
-    try {
-      Object.defineProperty(navigator, 'modelContext', {
-        value: targetModelContext,
-        configurable: true,
-        writable: true,
-      });
-    } catch {
-      // Ignore environments with non-configurable navigator.
-    }
-  }
   if (hasDoc && !document.modelContext) {
     try {
       Object.defineProperty(document, 'modelContext', {
-        value: targetModelContext,
+        value: polyfill,
         configurable: true,
         writable: true,
       });
     } catch {
       // Ignore environments with non-configurable document.
+    }
+  }
+  if (hasNav && !navigator.modelContext) {
+    try {
+      Object.defineProperty(navigator, 'modelContext', {
+        value: polyfill,
+        configurable: true,
+        writable: true,
+      });
+    } catch {
+      // Ignore environments with non-configurable navigator.
     }
   }
 }

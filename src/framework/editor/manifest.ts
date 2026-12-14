@@ -14,6 +14,18 @@ function loadTypescript(): {
   isClassDeclaration(node: unknown): node is { name?: { getText(): string }; modifiers?: Array<{ kind: number }> };
   SyntaxKind: { DefaultKeyword: number; ExportKeyword: number };
 } | null {
+  try {
+    const cemRequire = createRequire(require.resolve('@custom-elements-manifest/analyzer/index.js'));
+    const mod = cemRequire('typescript') as Record<string, unknown>;
+    const loaded = (typeof mod.createSourceFile === 'function' ? mod : mod.default) as
+      | Record<string, unknown>
+      | undefined;
+    if (loaded && typeof loaded.createSourceFile === 'function') {
+      return loaded as never;
+    }
+  } catch {
+    // fall back to local candidates
+  }
   const candidates = ['typescript-parser', 'typescript', '@custom-elements-manifest/analyzer/node_modules/typescript'];
   for (const spec of candidates) {
     try {

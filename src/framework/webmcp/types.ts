@@ -69,6 +69,7 @@ export interface WebMcpToolDefinition<
   name: string;
   description: string;
   inputSchema?: WebMcpJsonSchema;
+  outputSchema?: WebMcpJsonSchema;
   schema?: StandardSchemaV1<unknown, TInput>;
   annotations?: WebMcpAnnotations;
   source?: 'page-action' | 'component' | 'url-state' | 'custom';
@@ -79,6 +80,7 @@ export interface WebMcpRegisteredTool {
   name: string;
   description: string;
   inputSchema: WebMcpJsonSchema;
+  outputSchema?: WebMcpJsonSchema;
   annotations?: WebMcpAnnotations;
   source?: 'page-action' | 'component' | 'url-state' | 'custom';
 }
@@ -97,6 +99,7 @@ export interface NativeModelContextTool {
   name: string;
   description: string;
   inputSchema?: WebMcpJsonSchema;
+  outputSchema?: WebMcpJsonSchema;
   annotations?: WebMcpAnnotations;
   execute: (
     input: Record<string, unknown>,
@@ -112,6 +115,8 @@ export interface NativeModelContext {
   unregisterTool?(name: string): void;
   provideContext?(context: { tools: NativeModelContextTool[] }): void;
   clearContext?(): void;
+  waitForToolsUntil?(promise: Promise<unknown>): void;
+  getTools?(): unknown;
 }
 
 export interface WebMcpAdapter {

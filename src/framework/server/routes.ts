@@ -35,6 +35,9 @@ export interface ResolvedRoute {
 export type GraphModule = Record<string, unknown> & {
   default?: unknown;
   loader?: PageModule['loader'];
+  refresh?: LayoutModule['refresh'];
+  revalidate?: LayoutModule['revalidate'];
+  shouldRevalidate?: LayoutModule['shouldRevalidate'];
   actions?: PageModule['actions'];
   meta?: PageModule['meta'];
   prerender?: boolean;
@@ -150,6 +153,9 @@ function asLayout(mod: GraphModule | undefined): LayoutModule<unknown> {
   if (!mod) return {};
   return {
     loader: mod.loader as LayoutModule['loader'],
+    refresh: mod.refresh as LayoutModule['refresh'],
+    revalidate: mod.revalidate as LayoutModule['revalidate'],
+    shouldRevalidate: mod.shouldRevalidate as LayoutModule['shouldRevalidate'],
     hydrate: mod.hydrate as boolean | undefined,
   };
 }

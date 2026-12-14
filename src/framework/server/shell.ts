@@ -12,7 +12,7 @@ import {
   jsonForScript,
   escapeHtml,
   loadAppHtml,
-  readCssFiles,
+  readCssFileEntries,
 } from './document.ts';
 
 function headMarkup(
@@ -28,14 +28,22 @@ function headMarkup(
   const linked = new Set(assets.linkedStylesheets ?? []);
   const inlineHrefs = assets.stylesheets.filter((href) => !linked.has(href));
   if (inline !== 'none') {
-    const routeCss = (import.meta.env?.PROD || Object.keys(productionDocument.styles).length > 0)
-      ? inlineHrefs.map((href) => {
+    if (import.meta.env?.PROD || Object.keys(productionDocument.styles).length > 0) {
+      const routeCss = inlineHrefs
+        .map((href) => {
           const style = productionDocument.styles[href];
           if (!style) throw new Error(`Lithono: missing built CSS: ${href}`);
           return style.text;
-        }).join('\n')
-      : readCssFiles(inlineHrefs);
-    if (routeCss.trim()) styles.push(`  <style data-lithono-css>${cssForStyleTag(routeCss)}</style>`);
+        })
+        .join('\n');
+      if (routeCss.trim()) styles.push(`  <style data-lithono-css>${cssForStyleTag(routeCss)}</style>`);
+    } else {
+      for (const entry of readCssFileEntries(inlineHrefs)) {
+        styles.push(
+          `  <style data-lithono-css data-lithono-css-href="${escapeHtml(entry.href)}">${cssForStyleTag(entry.css)}</style>`
+        );
+      }
+    }
   }
   for (const href of assets.stylesheets.filter((href) => inline === 'none' || linked.has(href))) {
     styles.push(`  <link rel="stylesheet" href="${escapeHtml(href)}">`);

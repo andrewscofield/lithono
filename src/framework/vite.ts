@@ -1,6 +1,6 @@
 import { existsSync, globSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
+import { resolve, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import devServer, { defaultOptions } from '@hono/vite-dev-server';
 import type { CloudflareDevProxyOptions } from './adapters/index.ts';
@@ -16,13 +16,15 @@ import {
 import { loadLithonoConfig, type LithonoConfig } from './config.ts';
 import {
   findDuplicateComponentTags,
+  isHtmlCssFragment,
   isHtmlOnlyElement,
   setExternalElements,
 } from './compiler/fragments.ts';
 import { resolveUiSdkTagEntry, uiSdkElements } from './ui-sdk.ts';
 import { isElementSourceFile, writeEditorMetadata } from './editor/manifest.ts';
-import { ELEMENT_GLOBS, ELEMENT_WATCH_DIRS } from './element-id.ts';
-import { compileHtmlModule, isTrioHtml } from './compiler/html.ts';
+import { ELEMENT_GLOBS, ELEMENT_WATCH_DIRS, tagFromModuleId } from './element-id.ts';
+import { compileComponentRender, compileHtmlModule, isTrioHtml } from './compiler/html.ts';
+import { analyzeComponentForHmr, canPatchComponentUpdate, type ComponentHmrSignature } from './compiler/hmr-check.ts';
 import { resolveCssScopeTarget, scopeCssForTarget } from './compiler/css-scope.ts';
 import {
   ICON_VIRTUAL_PREFIX,
@@ -36,7 +38,7 @@ import { clientAssetStem } from './compiler/tags.ts';
 import { writeInspectOutput } from './compiler/inspect.ts';
 import { addManifestAliases } from './compiler/manifest-aliases.ts';
 import { applyAdapter } from './adapters/index.ts';
-import { loadAppHtml } from './server/document.ts';
+import { loadAppHtml, readCssFileEntries, readCssFileWithDeps } from './server/document.ts';
 
 const PAGES_ID = 'virtual:lithono-pages';
 const ELEMENTS_ID = 'virtual:lithono-elements';
@@ -45,6 +47,8 @@ const RESOLVED_PAGES = `\0${PAGES_ID}`;
 const RESOLVED_ELEMENTS = `\0${ELEMENTS_ID}`;
 const RESOLVED_BOOTSTRAP = `\0${BOOTSTRAP_ID}`;
 const EXTERNAL_ELEMENT_PREFIX = '/@lithono/elements/';
+const HMR_RENDER_PREFIX = '/@lithono/hmr-render/';
+const RESOLVED_HMR_RENDER_PREFIX = '\0lithono-hmr-render:';
 
 type CompilerSourceMap = {
   version: number;
@@ -360,6 +364,55 @@ function invalidateRunnerForFile(
   }
 }
 
+function toRelPosix(file: string, root: string): string {
+  return relative(root, file).replaceAll('\\', '/');
+}
+
+function collectAffectedCssUpdates(
+  changedFile: string,
+  root: string
+): Array<{ href: string; css: string }> {
+  const absChanged = resolve(changedFile).replaceAll('\\', '/');
+  const updates: Array<{ href: string; css: string }> = [];
+  const cssFiles = globSync('src/**/*.css', { cwd: root }).map((f) => f.replaceAll('\\', '/'));
+  for (const rel of cssFiles) {
+    const entry = readCssFileWithDeps(`/${rel}`, root);
+    if (!entry) continue;
+    if (entry.deps.includes(absChanged)) {
+      updates.push({ href: entry.href, css: entry.css });
+    }
+  }
+  return updates;
+}
+
+function invalidateSsrEnvironmentForFile(server: ViteDevServer | undefined, file: string, root: string): void {
+  const ssrEnv = server?.environments?.ssr;
+  if (!ssrEnv) return;
+  const graph = ssrEnv.moduleGraph;
+  const seen = new Set<EnvironmentModuleNode>();
+  const take = (mod: EnvironmentModuleNode | undefined) => {
+    if (!mod) return;
+    invalidateImporterChain(graph, mod, seen);
+  };
+  if (isWatchedAppSource(file, root)) {
+    for (const id of lithonoHtmlIds(file)) take(graph.getModuleById(id));
+    for (const mod of graph.getModulesByFile(file) ?? []) take(mod);
+    if (file.endsWith('.html') || file.endsWith('.css')) {
+      for (const [id, mod] of graph.idToModuleMap) {
+        if (id.startsWith('\0lithono-html:')) take(mod);
+      }
+    }
+  } else {
+    for (const mod of graph.getModulesByFile(file) ?? []) take(mod);
+  }
+  if (isRunnableDevEnvironment(ssrEnv)) {
+    invalidateRunnerForFile(
+      ssrEnv.runner as unknown as Parameters<typeof invalidateRunnerForFile>[0],
+      file
+    );
+  }
+}
+
 /**
  * Client-environment safety net plus virtual module graphs for pages
  * and Custom Elements (avoids import.meta.glob in the Vite 8 SSR runner).
@@ -367,6 +420,8 @@ function invalidateRunnerForFile(
 export function lithono(options?: LithonoConfig): Plugin {
   let root = process.cwd();
   let elementConfig: LithonoConfig = options ?? {};
+  let devServerRef: ViteDevServer | undefined;
+  const componentHmrSignatures = new Map<string, ComponentHmrSignature>();
 
   return {
     name: 'lithono',
@@ -464,6 +519,14 @@ export function lithono(options?: LithonoConfig): Plugin {
       if (id.startsWith(EXTERNAL_ELEMENT_PREFIX) && getExternalElementEntry(id.slice(EXTERNAL_ELEMENT_PREFIX.length), elementConfig, root)) {
         return `\0${id}`;
       }
+      if (this.environment?.config.command === 'serve') {
+        const qIdx = id.indexOf('?');
+        const cleanId = qIdx === -1 ? id : id.slice(0, qIdx);
+        const query = qIdx === -1 ? '' : id.slice(qIdx);
+        if (cleanId.startsWith(HMR_RENDER_PREFIX)) {
+          return `${RESOLVED_HMR_RENDER_PREFIX}${cleanId.slice(HMR_RENDER_PREFIX.length)}${query}`;
+        }
+      }
       if (id === BOOTSTRAP_ID || id === '/@lithono/bootstrap' || id === '/@lithono/bootstrap.js') {
         return RESOLVED_BOOTSTRAP;
       }
@@ -506,6 +569,13 @@ export function lithono(options?: LithonoConfig): Plugin {
       }
 
       if (isComponentTs(file)) {
+        if (this.environment?.config.command === 'serve' && !componentHmrSignatures.has(file)) {
+          try {
+            componentHmrSignatures.set(file, analyzeComponentForHmr(code, file));
+          } catch {
+            // Syntax errors are surfaced by Vite/TS transforms below.
+          }
+        }
         const htmlFile = file.replace(/\.ts$/, '.html');
         const cssFile = file.replace(/\.ts$/, '.css');
         if (existsSync(htmlFile)) this.addWatchFile(htmlFile);
@@ -547,6 +617,29 @@ export function lithono(options?: LithonoConfig): Plugin {
         const iconPath = resolveIconPath(root, iconName);
         this.addWatchFile(iconPath);
         return compileIconModule(readFileSync(iconPath, 'utf8'), iconName);
+      }
+      if (id.startsWith(RESOLVED_HMR_RENDER_PREFIX)) {
+        if (this.environment?.config.command !== 'serve') return null;
+        const clean = id.split('?')[0]!.slice(RESOLVED_HMR_RENDER_PREFIX.length);
+        const componentsRoot = resolve(root, 'src/components');
+        const absHtmlFile = resolve(root, clean);
+        if (!absHtmlFile.startsWith(`${componentsRoot}/`) && !absHtmlFile.startsWith(`${componentsRoot}\\`)) {
+          throw new Error(`Lithono: blocked HMR render path outside src/components: ${clean}`);
+        }
+        if (!existsSync(absHtmlFile)) return null;
+        const compiled = compileComponentRender(absHtmlFile, readFileSync(absHtmlFile, 'utf8'));
+        const styleUpdates = compiled.fragmentStyles.length > 0
+          ? readCssFileEntries(compiled.fragmentStyles, root)
+          : [];
+        return {
+          code: [
+            ...compiled.imports,
+            `export const render = ${compiled.renderMethod};`,
+            `export const childTags = ${JSON.stringify(compiled.childTags)};`,
+            `export const styleUpdates = ${JSON.stringify(styleUpdates)};`,
+          ].join('\n'),
+          map: null,
+        };
       }
       if (id.startsWith(`\0${EXTERNAL_ELEMENT_PREFIX}`)) {
         const tag = id.slice(EXTERNAL_ELEMENT_PREFIX.length + 1);
@@ -593,10 +686,15 @@ export function lithono(options?: LithonoConfig): Plugin {
         const bootstrapSpecifier = import.meta.url.endsWith('.js')
           ? 'lithono/client/bootstrap'
           : frameworkFile('./client/bootstrap.ts');
+        const hmrSpecifier = import.meta.url.endsWith('.js')
+          ? 'lithono/client/hmr'
+          : frameworkFile('./client/hmr.ts');
         const devHmr =
           this.environment?.config.command === 'serve' &&
           this.environment.config.server?.hmr !== false;
-        const hmrImport = devHmr ? 'import "/@vite/client";\n' : '';
+        const hmrImport = devHmr
+          ? `import "/@vite/client";\nimport ${JSON.stringify(hmrSpecifier)};\n`
+          : '';
         return `${hmrImport}import ${JSON.stringify(bootstrapSpecifier)};\n`;
       }
 
@@ -607,12 +705,17 @@ export function lithono(options?: LithonoConfig): Plugin {
 
     },
     configureServer(server: ViteDevServer) {
+      devServerRef = server;
       const watchDirs = ELEMENT_WATCH_DIRS.map((dir) => resolve(root, dir));
       server.watcher.add(watchDirs);
-      server.watcher.on('all', (_event, file) => {
+      server.watcher.on('all', (event, file) => {
         const posix = file.replaceAll('\\', '/');
         const watched = ELEMENT_WATCH_DIRS.some((dir) => posix.includes(`/${dir}/`) || posix.endsWith(`/${dir}`));
         if (!watched) return;
+        if (event === 'change') {
+          if (isElementSourceFile(posix) || posix.endsWith('.html')) writeEditorMetadata(root);
+          return;
+        }
         const htmlMod = server.moduleGraph.getModuleById(`\0lithono-html:${file}.js`);
         if (htmlMod) void server.reloadModule(htmlMod);
         const pagesMod = server.moduleGraph.getModuleById(RESOLVED_PAGES);
@@ -671,6 +774,112 @@ export function lithono(options?: LithonoConfig): Plugin {
       }
 
       if (this.environment.name === 'client') {
+        const rel = toRelPosix(file, root);
+        const hmrEnabled = this.environment.config.server?.hmr !== false;
+        if (!hmrEnabled) {
+          this.environment.hot.send({ type: 'full-reload' });
+          return [];
+        }
+
+        const isFullReloadFile =
+          rel === 'lithono.config.ts' ||
+          rel === 'lithono.config.js' ||
+          rel === 'src/app.html' ||
+          /^src\/pages\/(?:.*\/)?(?:layout\.(?:html|ts)|middleware\.ts)$/.test(rel) ||
+          rel.startsWith('src/lib/') ||
+          rel.startsWith('src/assets/icons/');
+
+        if (isFullReloadFile) {
+          invalidateSsrEnvironmentForFile(devServerRef, file, root);
+          this.environment.hot.send({ type: 'full-reload' });
+          return [];
+        }
+
+        // Tier 1: CSS hot-swap
+        if (rel.startsWith('src/') && rel.endsWith('.css')) {
+          invalidateSsrEnvironmentForFile(devServerRef, file, root);
+          const updates = collectAffectedCssUpdates(file, root);
+          if (updates.length > 0) {
+            this.environment.hot.send({
+              type: 'custom',
+              event: 'lithono:css-update',
+              data: { updates },
+            });
+            return [];
+          }
+          this.environment.hot.send({ type: 'full-reload' });
+          return [];
+        }
+
+        // Tier 2: Component .html template hot-patch (or soft reload for HTML-only elements)
+        if (rel.startsWith('src/components/') && rel.endsWith('.html')) {
+          invalidateSsrEnvironmentForFile(devServerRef, file, root);
+          const siblingTs = file.replace(/\.html$/, '.ts');
+          if (existsSync(siblingTs) && !isHtmlCssFragment(file)) {
+            const tag = tagFromModuleId(file);
+            this.environment.hot.send({
+              type: 'custom',
+              event: 'lithono:template-update',
+              data: { tag, moduleUrl: `${HMR_RENDER_PREFIX}${rel}` },
+            });
+            return [];
+          }
+          this.environment.hot.send({
+            type: 'custom',
+            event: 'lithono:soft-reload',
+            data: { reason: `updated ${rel}` },
+          });
+          return [];
+        }
+
+        // Tier 3: Component .ts AST-checked prototype patch or safe fallback
+        if (isComponentTs(file) && !rel.includes('/__tests__/') && !rel.endsWith('.test.ts')) {
+          invalidateSsrEnvironmentForFile(devServerRef, file, root);
+          const tag = tagFromModuleId(file);
+          try {
+            const nextCode = readFileSync(file, 'utf8');
+            const nextSig = analyzeComponentForHmr(nextCode, file);
+            const prevSig = componentHmrSignatures.get(file);
+            componentHmrSignatures.set(file, nextSig);
+            const check = canPatchComponentUpdate(prevSig, nextSig);
+            if (check.ok) {
+              this.environment.hot.send({
+                type: 'custom',
+                event: 'lithono:element-update',
+                data: { tag, moduleUrl: `/${rel}` },
+              });
+              return [];
+            }
+            this.environment.hot.send({
+              type: 'custom',
+              event: 'lithono:soft-reload',
+              data: { tag, reason: `${tag}: ${check.reason}` },
+            });
+            return [];
+          } catch {
+            this.environment.hot.send({
+              type: 'custom',
+              event: 'lithono:soft-reload',
+              data: { tag, reason: `updated ${rel}` },
+            });
+            return [];
+          }
+        }
+
+        // Tier 4: Pages & server modules -> soft route refresh
+        if (
+          (rel.startsWith('src/pages/') && (rel.endsWith('.html') || rel.endsWith('.ts'))) ||
+          rel.startsWith('src/server/')
+        ) {
+          invalidateSsrEnvironmentForFile(devServerRef, file, root);
+          this.environment.hot.send({
+            type: 'custom',
+            event: 'lithono:soft-reload',
+            data: { reason: `updated ${rel}` },
+          });
+          return [];
+        }
+
         this.environment.hot.send({ type: 'full-reload' });
         return [];
       }

@@ -139,8 +139,16 @@ export interface PageModule<
   mcp?: WebMcpPageConfig;
 }
 
+export interface LayoutRevalidateContext extends RequestContext {
+  fromPath?: string;
+  toPath: string;
+}
+
 export interface LayoutModule<TLoaderData = unknown> {
   loader?: (ctx: RequestContext) => Promise<TLoaderData> | TLoaderData;
+  refresh?: (ctx: RequestContext) => Promise<Partial<TLoaderData>> | Partial<TLoaderData>;
+  revalidate?: 'mount' | 'always';
+  shouldRevalidate?: (ctx: LayoutRevalidateContext) => boolean | Promise<boolean>;
   hydrate?: boolean;
 }
 
@@ -170,7 +178,7 @@ export interface LithonoData {
   data: unknown;
   layoutData: unknown[];
   /** Stable route-relative layout module identities; tags are not identities. */
-  layouts?: Array<{ id: string; data: unknown }>;
+  layouts?: Array<{ id: string; data: unknown; retained?: boolean; patch?: boolean }>;
   actions: Record<string, ActionMeta>;
   elements: string[];
   /** Tags with scheduled client definitions; static ancestors must not block enhancement. */
