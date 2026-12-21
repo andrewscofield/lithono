@@ -316,7 +316,7 @@ test('mounted layouts skip loader() on SPA navigation by default, support refres
   let loaderCalls = 0;
   let refreshCalls = 0;
   let currentUser = { id: 'u1', email: 'u1@test.local', name: 'User 1' };
-  let currentSession = { id: 's1' };
+  const currentSession = { id: 's1' };
   let mode: 'default' | 'always' | 'should-true' | 'should-false' = 'default';
 
   modules = {

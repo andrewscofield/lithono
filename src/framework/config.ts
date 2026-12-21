@@ -13,7 +13,7 @@ export type {
   LithonoAdapter,
   VercelAdapterOptions,
 } from './adapters/index.ts';
-export { node, cloudflare, vercel, edge } from './adapters/index.ts';
+export { buildCloudflareProxyOptions, node, cloudflare, vercel, edge } from './adapters/index.ts';
 export {
   UI_SDK_ENTRIES,
   resolveUiSdkTagEntry,

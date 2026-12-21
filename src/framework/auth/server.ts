@@ -29,6 +29,15 @@ export interface LithonoAuthApi {
     input: { email: string; password: string; name: string; [key: string]: unknown }
   ): Promise<unknown>;
   signOut(ctx: RequestContext): Promise<unknown>;
+  /**
+   * Invoke any Better Auth server API operation while forwarding request headers,
+   * copying Set-Cookie headers onto the Hono response, and mapping APIError to HttpError.
+   */
+  call<TResult = unknown>(
+    ctx: RequestContext,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    fn: (api: Auth<any>['api'], headers: Headers) => Promise<TResult>
+  ): Promise<unknown>;
   /** Underlying Better Auth API for plugin/provider methods (e.g. admin, password reset). */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   readonly api: Auth<any>['api'];
@@ -53,6 +62,13 @@ export interface AuthPluginOptions {
   auth: AuthProvider;
   basePath?: string;
   migrate?: boolean;
+  /** Optional wrapper around Better Auth's HTTP handler on `basePath` and `basePath/*`. */
+  aroundHandler?: (
+    c: Context,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    auth: Auth<any>,
+    next: () => Promise<Response>
+  ) => Response | Promise<Response>;
 }
 
 function applyHeaders(c: Context, headers?: Headers) {
@@ -128,6 +144,14 @@ function createAuthApi(auth: Auth<any>): LithonoAuthApi {
         rethrowAuth(error);
       }
     },
+    async call(ctx, fn) {
+      try {
+        const result = await fn(auth.api, ctx.request.headers);
+        return unwrapAuthResult(ctx.c, result);
+      } catch (error) {
+        rethrowAuth(error);
+      }
+    },
   };
 }
 
@@ -164,6 +188,17 @@ export function authPlugin(options: AuthPluginOptions): LithonoPlugin {
     return pending;
   }
 
+  async function handleAuthRoute(c: Context): Promise<Response> {
+    const auth = await resolveAuth(c);
+    const invoke = () => Promise.resolve(auth.handler(c.req.raw));
+
+    if (options.aroundHandler) {
+      return options.aroundHandler(c, auth, invoke);
+    }
+
+    return invoke();
+  }
+
   return {
     name: 'lithono-auth',
     async ready() {
@@ -178,8 +213,8 @@ export function authPlugin(options: AuthPluginOptions): LithonoPlugin {
       await runMigrations();
     },
     configure(app: Hono) {
-      app.all(basePath, async (c) => (await resolveAuth(c)).handler(c.req.raw));
-      app.all(`${basePath}/*`, async (c) => (await resolveAuth(c)).handler(c.req.raw));
+      app.all(basePath, handleAuthRoute);
+      app.all(`${basePath}/*`, handleAuthRoute);
     },
     async locals(c) {
       const auth = await resolveAuth(c);

@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import type { EnvironmentOptions, Plugin, UserConfig } from 'vite';
 
 export interface CloudflareDevProxyOptions {
@@ -7,6 +8,29 @@ export interface CloudflareDevProxyOptions {
   environment?: string;
   /** Local persistence path or boolean. */
   persist?: boolean | { path: string };
+  /** Paths to `.env` files to load environment variables from. */
+  envFiles?: string[];
+  /** Whether remote bindings should be enabled in `getPlatformProxy()` (defaults to Wrangler's default `true`). */
+  remoteBindings?: boolean;
+}
+
+export function buildCloudflareProxyOptions(
+  root: string,
+  devProxy: boolean | CloudflareDevProxyOptions
+): Record<string, unknown> {
+  const rawOpts = typeof devProxy === 'object' ? devProxy : {};
+
+  return {
+    ...(rawOpts.configPath
+      ? { configPath: resolve(root, rawOpts.configPath) }
+      : {}),
+    ...(rawOpts.environment ? { environment: rawOpts.environment } : {}),
+    ...(rawOpts.persist !== undefined ? { persist: rawOpts.persist } : {}),
+    ...(rawOpts.envFiles ? { envFiles: rawOpts.envFiles } : {}),
+    ...(rawOpts.remoteBindings !== undefined
+      ? { remoteBindings: rawOpts.remoteBindings }
+      : {}),
+  };
 }
 
 export interface LithonoAdapter {

@@ -3,10 +3,14 @@ import { createRequire } from 'node:module';
 import { resolve, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import devServer, { defaultOptions } from '@hono/vite-dev-server';
-import type { CloudflareDevProxyOptions } from './adapters/index.ts';
+import {
+  buildCloudflareProxyOptions,
+  type CloudflareDevProxyOptions,
+} from './adapters/index.ts';
 import {
   mergeConfig,
   isRunnableDevEnvironment,
+  searchForWorkspaceRoot,
   type ConfigEnv,
   type EnvironmentModuleNode,
   type Plugin,
@@ -49,6 +53,7 @@ const RESOLVED_BOOTSTRAP = `\0${BOOTSTRAP_ID}`;
 const EXTERNAL_ELEMENT_PREFIX = '/@lithono/elements/';
 const HMR_RENDER_PREFIX = '/@lithono/hmr-render/';
 const RESOLVED_HMR_RENDER_PREFIX = '\0lithono-hmr-render:';
+const CLOUDFLARE_WORKERS_DEV_ID = '\0lithono-cf-workers-stub';
 
 type CompilerSourceMap = {
   version: number;
@@ -500,6 +505,18 @@ export function lithono(options?: LithonoConfig): Plugin {
       }
     },
     async resolveId(id, importer, options) {
+      const isCloudflareAdapter = elementConfig.adapter?.name === 'cloudflare';
+
+      if (this.environment?.name === 'ssr' && isCloudflareAdapter) {
+        if (this.environment.config.command === 'build' && id.startsWith('cloudflare:')) {
+          return { id, external: true };
+        }
+
+        if (this.environment.config.command === 'serve' && id === 'cloudflare:workers') {
+          return CLOUDFLARE_WORKERS_DEV_ID;
+        }
+      }
+
       if (this.environment?.name === 'client') assertClientBoundary(id, importer);
       if (this.environment?.name === 'client' && READABLE_LIT.test(id)) {
         const resolved = await this.resolve(id, importer, { ...options, skipSelf: true });
@@ -594,6 +611,30 @@ export function lithono(options?: LithonoConfig): Plugin {
     },
     load(id) {
       const environment = this.environment?.name;
+      if (id === CLOUDFLARE_WORKERS_DEV_ID) {
+        return [
+          'export class WorkerEntrypoint {',
+          '  constructor(ctx, env) {',
+          '    this.ctx = ctx;',
+          '    this.env = env;',
+          '  }',
+          '}',
+          'export class DurableObject {',
+          '  constructor(ctx, env) {',
+          '    this.ctx = ctx;',
+          '    this.env = env;',
+          '  }',
+          '}',
+          'export class WorkflowEntrypoint {',
+          '  constructor(ctx, env) {',
+          '    this.ctx = ctx;',
+          '    this.env = env;',
+          '  }',
+          '}',
+          'export const env = {};',
+          'export function waitUntil() {}',
+        ].join('\n');
+      }
       if (id.startsWith('\0lithono-route-css:')) return 'export {};';
       if (/\/framework\/server\/production\.(ts|js)$/.test(id.replaceAll('\\', '/'))) {
         if (environment === 'client') throw new Error('Lithono: production assets are server-only');
@@ -921,14 +962,7 @@ function createCloudflareDevAdapter(
           getPlatformProxy?: (opts?: Record<string, unknown>) => Promise<PlatformProxyLike>;
         };
         if (typeof wrangler.getPlatformProxy !== 'function') return null;
-        const rawOpts = typeof devProxy === 'object' ? devProxy : {};
-        const proxyOpts: Record<string, unknown> = {
-          ...(rawOpts.configPath
-            ? { configPath: resolve(root, rawOpts.configPath) }
-            : {}),
-          ...(rawOpts.environment ? { environment: rawOpts.environment } : {}),
-          ...(rawOpts.persist !== undefined ? { persist: rawOpts.persist } : {}),
-        };
+        const proxyOpts = buildCloudflareProxyOptions(root, devProxy);
         const proxy = await wrangler.getPlatformProxy(proxyOpts);
         resolvedProxy = proxy;
         if (proxy.caches && !('caches' in globalThis)) {
@@ -1006,12 +1040,17 @@ export function lithonoViteConfig(
         ? createCloudflareDevAdapter(root, lithonoConfig.adapter.devProxy ?? true)
         : undefined;
 
+    const workspaceRoot = searchForWorkspaceRoot(root);
+    const allowedFsRoots = Array.from(
+      new Set([root, workspaceRoot, resolve(frameworkFile('.'), '..')])
+    );
+
     const baseConfig: UserConfig = {
       root,
       server: {
         ...(lithonoConfig.server?.port ? { port: lithonoConfig.server.port } : {}),
         fs: {
-          allow: [root, resolve(frameworkFile('.'), '..')],
+          allow: allowedFsRoots,
         },
       },
       build: {
@@ -1081,6 +1120,9 @@ export function lithonoViteConfig(
             target: 'es2022',
             rolldownOptions: {
               input: resolve(root, serverEntry),
+              ...(lithonoConfig.adapter?.name === 'cloudflare'
+                ? { external: [/^cloudflare:/] }
+                : {}),
               output: preserveServerModules
                 ? {
                     minify: false,
