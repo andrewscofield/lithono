@@ -1,6 +1,6 @@
 {
   "name": "create-lithono",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Scaffold a new Lithono application",
   "license": "MIT",
   "repository": {
@@ -15,12 +15,27 @@
   "publishConfig": {
     "access": "public"
   },
-  "keywords": ["lithono", "lit", "web-components", "starter"],
+  "keywords": [
+    "lithono",
+    "lit",
+    "web-components",
+    "starter"
+  ],
   "type": "module",
   "bin": {
     "create-lithono": "./dist/index.js"
   },
-  "files": ["dist", "template", "README.md", "LICENSE"],
-  "engines": { "node": ">=22.13.0" },
-  "scripts": { "build": "tsc index.ts --outDir dist --target ES2022 --module NodeNext --moduleResolution NodeNext --skipLibCheck", "prepack": "pnpm build" }
+  "files": [
+    "dist",
+    "template",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "build": "tsc index.ts --outDir dist --target ES2022 --module NodeNext --moduleResolution NodeNext --skipLibCheck",
+    "prepack": "pnpm build"
+  }
 }
