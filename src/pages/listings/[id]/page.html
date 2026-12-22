@@ -1,31 +1,35 @@
 <article class="stack">
-  <page-header title="${listing.address}"></page-header>
-  <p>${listing.location}</p>
-  <p>${listing.description}</p>
-  <lithono-if when="${listing.image}"><img src="${listing.image}" alt="Illustration, not a property photograph" width="320" height="160"></lithono-if>
-  <lithono-if when="${listing.area}"><p>Area: ${listing.area} m² · Bedrooms: ${listing.bedrooms ?? 'Not applicable'}</p></lithono-if>
+  <page-header title="${data.listing.address}"></page-header>
+  <p>${data.listing.location}</p>
+  <p>${data.listing.description}</p>
+  ${data.listing.image
+    ? html`<img src="${data.listing.image}" alt="Illustration, not a property photograph" width="320" height="160">`
+    : nothing}
+  <p hidden="${!data.listing.area}">Area: ${data.listing.area} m² · Bedrooms: ${data.listing.bedrooms ?? 'Not applicable'}</p>
   <dl class="card__meta">
     <div>
       <dt>Type</dt>
-      <dd>${listing.kindLabel}</dd>
+      <dd>${data.listing.kindLabel}</dd>
     </div>
     <div>
       <dt>Status</dt>
-      <dd>${listing.statusLabel}</dd>
+      <dd>${data.listing.statusLabel}</dd>
     </div>
-    <lithono-if when="${listing.featured}">
-      <div>
-        <dt>Featured</dt>
-        <dd>Yes</dd>
-      </div>
-    </lithono-if>
+    ${data.listing.featured
+      ? html`
+          <div>
+            <dt>Featured</dt>
+            <dd>Yes</dd>
+          </div>
+        `
+      : nothing}
   </dl>
-  <listing-price price="${listing.price}"></listing-price>
+  <listing-price price="${data.listing.price}"></listing-price>
   <form class="stack" method="post" action="${actions.updatePrice.url}" data-reset-on-success>
     <p class="notice" data-form-error hidden="${!actions.updatePrice.error}">${actions.updatePrice.error ?? ''}</p>
     <div class="field">
       <label for="price">Update listing price</label>
-      <input id="price" name="price" type="number" value="${actions.updatePrice.values.price ?? listing.price}">
+      <input id="price" name="price" type="number" value="${actions.updatePrice.values.price ?? data.listing.price}">
       <p class="field__error" data-error-for="price" hidden="${!actions.updatePrice.issue('price')}">${actions.updatePrice.issue('price') ?? ''}</p>
     </div>
     <div class="field">
@@ -41,15 +45,17 @@
   <section class="stack" aria-labelledby="inquiry-title">
     <h2 id="inquiry-title">Property inquiry</h2>
     <p>Sign in to record an inquiry and request a receipt at your account email. These sample listings do not contact a real agent.</p>
-    <p role="status">${deliveryMessage}</p>
-    <lithono-if when="${receiptId}">
-      <form method="post" action="${actions.retryInquiry.url}">
-        <input type="hidden" name="receiptId" value="${receiptId}">
-        <button class="btn" type="submit">Retry receipt email</button>
-      </form>
-    </lithono-if>
+    <p role="status">${data.deliveryMessage}</p>
+    ${data.receiptId
+      ? html`
+          <form method="post" action="${actions.retryInquiry.url}">
+            <input type="hidden" name="receiptId" value="${data.receiptId}">
+            <button class="btn" type="submit">Retry receipt email</button>
+          </form>
+        `
+      : nothing}
     <form class="stack" method="post" action="${actions.inquire.url}">
-      <input type="hidden" name="submissionKey" value="${actions.inquire.values.submissionKey ?? inquiryKey}">
+      <input type="hidden" name="submissionKey" value="${actions.inquire.values.submissionKey ?? data.inquiryKey}">
       <p data-form-error hidden="${!actions.inquire.error}">${actions.inquire.error ?? ''}</p>
       <label for="inquiry-message">Your inquiry</label>
       <textarea id="inquiry-message" name="message" minlength="10" maxlength="2000" required>${actions.inquire.values.message ?? ''}</textarea>

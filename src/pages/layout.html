@@ -13,17 +13,16 @@
     <a href="/bookstore" aria-current="${url.pathname.startsWith('/bookstore') ? 'page' : 'false'}">Bookstore</a>
     <a href="/lab" aria-current="${url.pathname.startsWith('/lab') ? 'page' : 'false'}">Lab</a>
     <a href="/lists" aria-current="${url.pathname.startsWith('/lists') ? 'page' : 'false'}">Lists</a>
-    <lithono-if when="${user}">
-      <span class="site-account">
-        ${user.email}
-        <form method="post" action="/logout?_action=signOut">
-          <button class="btn btn-ghost" type="submit">Sign out</button>
-        </form>
-      </span>
-    </lithono-if>
-    <lithono-if when="${!user}">
-      <a href="/login">Sign in</a>
-    </lithono-if>
+    ${data.user
+      ? html`
+          <span class="site-account">
+            ${data.user.email}
+            <form method="post" action="/logout?_action=signOut">
+              <button class="btn btn-ghost" type="submit">Sign out</button>
+            </form>
+          </span>
+        `
+      : html`<a href="/login">Sign in</a>`}
   </nav>
   <theme-picker><label class="theme-picker">Theme <select aria-label="Color theme" disabled><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></theme-picker>
 </header>

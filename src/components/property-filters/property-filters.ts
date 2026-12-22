@@ -1,6 +1,5 @@
-import { html } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import { LithonoElement, createUrlState, revalidateUrlState, renderLight } from 'lithono/client';
+import { LithonoElement, createUrlState, revalidateUrlState } from 'lithono/client';
 import { propertyQuery, propertyHref } from '../../lib/property-query.ts';
 import type { PropertyQuery } from '../../lib/property-query.ts';
 import '../property-map/property-map.ts';
@@ -70,36 +69,27 @@ export class PropertyFilters extends LithonoElement {
     this.url = undefined;
     super.disconnectedCallback();
   }
-  override render() {
-    if (!this.data) return html``;
-    const { map, pages } = this.data;
-    const href = this.url?.current.href ?? this.data.href;
-    const q = this.url?.current.values ?? this.data.query;
-    const view = this.view ?? q.view;
-    const unrelated = [...new URL(href).searchParams].filter(([key]) => !(key in q));
-    return html`
-      <form method="get" action="/listings" class="property-search">
-        ${unrelated.map(([key, value]) => html`<input type="hidden" name=${key} value=${value}>`)}
-        <input type="hidden" name="view" value=${view}>
-        <label>Location or address <input name="q" type="search" maxlength="200" .value=${q.q}></label>
-        <label>Minimum price <input name="min" type="number" min="0" max="1000000000" .value=${String(q.min)}></label>
-        <label>Maximum price <input name="max" type="number" min="0" max="1000000000" .value=${String(q.max)}></label>
-        <label>Property type <select name="kind">${['all', 'house', 'apartment', 'land'].map(value => html`<option value=${value} ?selected=${q.kind === value}>${value}</option>`)}</select></label>
-        <label>Property status <select name="status">${['all', 'for-sale', 'pending', 'sold'].map(value => html`<option value=${value} ?selected=${q.status === value}>${value}</option>`)}</select></label>
-        <label>Sort properties <select name="sort">${['recent', 'price-asc', 'price-desc', 'address'].map(value => html`<option value=${value} ?selected=${q.sort === value}>${value}</option>`)}</select></label>
-        <button class="btn" type="submit">Search properties</button>
-      </form>
-      <nav aria-label="Property view">
-        <a data-view="list" href=${propertyHref(href, { view: 'list' })} aria-current=${view === 'list' ? 'page' : 'false'}>List view</a>
-        <a data-view="map" href=${propertyHref(href, { view: 'map' })} aria-current=${view === 'map' ? 'page' : 'false'}>Map view</a>
-      </nav>
-      <p role="alert" ?hidden=${!this.error}>${this.error} <a href=${href}>Native search results</a></p>
-      <property-map data-lithono-region="coordinates" .active=${view === 'map'} .config=${map}>${renderLight()}</property-map>
-      <nav aria-label="Result pages">
-        ${this.data.query.page > 1 ? html`<a href=${propertyHref(href, { page: this.data.query.page - 1 })}>Previous page</a>` : ''}
-        ${this.data.query.page < pages ? html`<a href=${propertyHref(href, { page: this.data.query.page + 1 })}>Next page</a>` : ''}
-      </nav>
-    `;
+  override shouldRender(): boolean {
+    return Boolean(this.data);
+  }
+  protected get currentHref(): string {
+    return this.url?.current.href ?? this.data!.href;
+  }
+  protected get currentQuery(): PropertyQuery {
+    return this.url?.current.values ?? this.data!.query;
+  }
+  protected get currentView(): 'list' | 'map' {
+    return this.view ?? this.currentQuery.view;
+  }
+  protected get unrelatedParams(): [string, string][] {
+    const q = this.currentQuery;
+    return [...new URL(this.currentHref).searchParams].filter(([key]) => !(key in q));
+  }
+  protected viewHref(view: 'list' | 'map'): string {
+    return propertyHref(this.currentHref, { view });
+  }
+  protected pageHref(page: number): string {
+    return propertyHref(this.currentHref, { page });
   }
 }
 export default PropertyFilters;

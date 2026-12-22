@@ -3,12 +3,9 @@
     <h2>Listings</h2>
     <nav>
       <a href="/listings">All listings</a>
-      <lithono-if when="${user}">
-        <a href="/listings/new">New listing</a>
-      </lithono-if>
-      <lithono-if when="${!user}">
-        <a href="/login">Sign in to list</a>
-      </lithono-if>
+      ${data.user
+        ? html`<a href="/listings/new">New listing</a>`
+        : html`<a href="/login">Sign in to list</a>`}
     </nav>
   </aside>
   <div class="listings-body"><slot></slot></div>

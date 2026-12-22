@@ -1,7 +1,7 @@
 <article class="stack auth-panel">
   <h1>Create an account</h1>
-  <p>Already registered? <a href="${loginHref}">Sign in</a>.</p>
-  <form class="stack" method="post" action="${signUpHref}">
+  <p>Already registered? <a href="${data.loginHref}">Sign in</a>.</p>
+  <form class="stack" method="post" action="${data.signUpHref}">
     <p class="notice" data-form-error hidden="${!actions.signUp.error}">${actions.signUp.error ?? ''}</p>
     <div class="field">
       <label for="name">Name</label>

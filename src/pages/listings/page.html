@@ -1,12 +1,10 @@
 <section class="stack">
   <page-header title="Listings">
-    <lithono-if when="${user}">
-      <a class="btn" href="/listings/new">New listing</a>
-    </lithono-if>
+    ${data.user ? html`<a class="btn" href="/listings/new">New listing</a>` : nothing}
   </page-header>
   <p>Explore Oregon homes and land. Sample properties, not live offers.</p>
-  <property-filters .data="${explorer}"></property-filters>
-  <p role="status">${total} properties · Page ${page} of ${pages}</p>
+  <property-filters .data="${data.explorer}"></property-filters>
+  <p role="status">${data.total} properties · Page ${data.page} of ${data.pages}</p>
   <div class="card-list showcase-grid property-grid" data-lithono-region="listings">
     <p data-lithono-placeholder>Loading listings…</p>
   </div>

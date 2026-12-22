@@ -2,7 +2,7 @@
   <p class="eyebrow">Backoffice / Catalog</p>
   <h1>Your books, your storefront.</h1>
   <p>Prices are stored in USD cents. Each signed-in account has its own demonstration catalog.</p>
-  <a href="${shop}">View your public shop ↗</a>
+  <a href="${data.shop}">View your public shop ↗</a>
 </section>
 
 <div class="bookstore-columns">
@@ -10,22 +10,26 @@
     <h2>Catalog</h2>
     <form method="get" class="row">
       <label class="field">Search books or SKUs
-        <input name="q" type="search" value="${search}" />
+        <input name="q" type="search" value="${data.search}" />
       </label>
       <button class="btn" type="submit">Search</button>
     </form>
-    <p class="muted">${products.length} books in this view.</p>
+    <p class="muted">${data.products.length} books in this view.</p>
     <div class="bookstore-table-wrap">
       <table>
         <thead><tr><th>Book</th><th>Stock</th><th>Visibility</th></tr></thead>
         <tbody>
-          <lithono-each items="${products}" as="product" key="id">
-            <tr>
-              <td><a href="${'/bookstore/admin/' + product.id}">${product.title}</a><br />${product.sku}</td>
-              <td>${product.stock}</td>
-              <td>${product.published ? 'Published' : 'Draft'}</td>
-            </tr>
-          </lithono-each>
+          ${repeat(
+            data.products,
+            (product) => product.id,
+            (product) => html`
+              <tr>
+                <td><a href="${'/bookstore/admin/' + product.id}">${product.title}</a><br />${product.sku}</td>
+                <td>${product.stock}</td>
+                <td>${product.published ? 'Published' : 'Draft'}</td>
+              </tr>
+            `,
+          )}
         </tbody>
       </table>
     </div>

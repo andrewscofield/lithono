@@ -1,8 +1,8 @@
 <section class="stack">
   <p class="crumb"><a href="/lists">Lists</a></p>
   <page-header
-    title="${list.name}"
-    subtitle="${tasks.length + ' tasks · ' + doneCount + ' complete'}"
+    title="${data.list.name}"
+    subtitle="${data.tasks.length + ' tasks · ' + data.doneCount + ' complete'}"
   >
     <form method="post" action="${actions.deleteList.url}" data-confirm="Delete this list and its tasks?">
       <button class="btn btn-danger" type="submit">Delete list</button>
@@ -22,14 +22,16 @@
   </form>
 
   <ul class="card-list">
-    <lithono-each items="${tasks}" as="task" key="id">
-      <li>
-        <task-card .data="${task}"></task-card>
-      </li>
-    </lithono-each>
+    ${repeat(
+      data.tasks,
+      (task) => task.id,
+      (task) => html`
+        <li>
+          <task-card .data="${task}"></task-card>
+        </li>
+      `,
+    )}
   </ul>
 
-  <lithono-if when="${!tasks.length}">
-    <p class="notice">This list is empty. Add a task above.</p>
-  </lithono-if>
+  <p class="notice" hidden="${data.tasks.length}">This list is empty. Add a task above.</p>
 </section>

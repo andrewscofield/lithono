@@ -1,4 +1,3 @@
-import { html } from 'lit';
 import { property, state, customElement } from 'lit/decorators.js';
 import { LithonoElement, createUrlState, revalidateUrlState, webmcpTool } from 'lithono/client';
 import { dashboardQuery } from '../../lib/dashboard-query.ts';
@@ -62,33 +61,44 @@ export class DashboardView extends LithonoElement {
       error: this.error || null,
     };
   }
-  private async loadCounter() {
+  protected async loadCounter() {
     this.delay = 'loading';
     const generation = this.generation;
     try {
       await new Promise(resolve => setTimeout(resolve, 1500));
       if (!this.isConnected || generation !== this.generation) return;
       await import('../dashboard-counter/dashboard-counter.ts');
-      if (this.isConnected && generation === this.generation) this.delay = 'ready';
+      if (this.isConnected && generation === this.generation) {
+        this.delay = 'ready';
+        const slot = this.querySelector<HTMLElement>('[data-delayed-widget]');
+        if (slot && !slot.querySelector('dashboard-counter')) {
+          slot.replaceChildren(document.createElement('dashboard-counter'));
+        }
+      }
     } catch { if (generation === this.generation) this.delay = 'error'; }
   }
-  private toggleMenu() { this.menu = !this.menu; }
-  private unrelatedMarkup() {
-    const href = this.url?.current.href ?? this.data?.href;
-    return href ? [...new URL(href).searchParams].filter(([key]) => !['project', 'range', '_action'].includes(key))
-      .map(([key, value]) => html`<input type="hidden" name=${key} value=${value}>`) : '';
-  }
-  private delayMarkup() {
-    return html`<button type="button" ?disabled=${this.delay === 'loading'} @click=${() => this.loadCounter()}>Load delayed widget</button>
-      <span role="status">${this.delay === 'loading' ? 'Loading optional counter…' : this.delay === 'error' ? 'Counter unavailable. Retry.' : ''}</span>
-      ${this.delay === 'ready' ? html`<dashboard-counter></dashboard-counter>` : ''}`;
-  }
-  private menuMarkup() {
-    return html`<button type="button" aria-expanded=${this.menu} @click=${() => this.toggleMenu()}>Chart controls</button>
-      ${this.menu ? html`<wa-switch checked @change=${(event: Event) => {
+  protected toggleMenu() {
+    this.menu = !this.menu;
+    const slot = this.querySelector<HTMLElement>('[data-chart-controls]');
+    if (!slot) return;
+    if (this.menu) {
+      const sw = document.createElement('wa-switch');
+      sw.setAttribute('checked', '');
+      sw.textContent = 'Show enhanced chart';
+      sw.addEventListener('change', (event) => {
         const chart = this.querySelector<HTMLElement>('dashboard-chart');
         if (chart) chart.hidden = !(event.target as HTMLElement & { checked: boolean }).checked;
-      }}>Show enhanced chart</wa-switch>` : ''}`;
+      });
+      slot.replaceChildren(sw);
+    } else {
+      slot.replaceChildren();
+    }
+  }
+  protected get unrelatedParams(): [string, string][] {
+    const href = this.url?.current.href ?? this.data?.href;
+    return href
+      ? [...new URL(href).searchParams].filter(([key]) => !['project', 'range', '_action'].includes(key))
+      : [];
   }
 }
 export default DashboardView;

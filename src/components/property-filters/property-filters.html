@@ -1,0 +1,21 @@
+<form method="get" action="/listings" class="property-search">
+  ${this.unrelatedParams.map(([key, value]) => html`<input type="hidden" name="${key}" value="${value}">`)}
+  <input type="hidden" name="view" value="${this.currentView}">
+  <label>Location or address <input name="q" type="search" maxlength="200" .value="${this.currentQuery.q}"></label>
+  <label>Minimum price <input name="min" type="number" min="0" max="1000000000" .value="${String(this.currentQuery.min)}"></label>
+  <label>Maximum price <input name="max" type="number" min="0" max="1000000000" .value="${String(this.currentQuery.max)}"></label>
+  <label>Property type <select name="kind">${['all', 'house', 'apartment', 'land'].map((value) => html`<option value="${value}" ?selected="${this.currentQuery.kind === value}">${value}</option>`)}</select></label>
+  <label>Property status <select name="status">${['all', 'for-sale', 'pending', 'sold'].map((value) => html`<option value="${value}" ?selected="${this.currentQuery.status === value}">${value}</option>`)}</select></label>
+  <label>Sort properties <select name="sort">${['recent', 'price-asc', 'price-desc', 'address'].map((value) => html`<option value="${value}" ?selected="${this.currentQuery.sort === value}">${value}</option>`)}</select></label>
+  <button class="btn" type="submit">Search properties</button>
+</form>
+<nav aria-label="Property view">
+  <a data-view="list" href="${this.viewHref('list')}" aria-current="${this.currentView === 'list' ? 'page' : 'false'}">List view</a>
+  <a data-view="map" href="${this.viewHref('map')}" aria-current="${this.currentView === 'map' ? 'page' : 'false'}">Map view</a>
+</nav>
+<p role="alert" hidden="${!this.error}">${this.error} <a href="${this.currentHref}">Native search results</a></p>
+<property-map data-lithono-region="coordinates" .active="${this.currentView === 'map'}" .config="${this.data?.map}"></property-map>
+<nav aria-label="Result pages">
+  ${(this.data?.query.page ?? 1) > 1 ? html`<a href="${this.pageHref((this.data?.query.page ?? 1) - 1)}">Previous page</a>` : nothing}
+  ${(this.data?.query.page ?? 1) < (this.data?.pages ?? 1) ? html`<a href="${this.pageHref((this.data?.query.page ?? 1) + 1)}">Next page</a>` : nothing}
+</nav>

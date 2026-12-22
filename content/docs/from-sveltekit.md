@@ -37,7 +37,7 @@ In Svelte, `{book.title}` is inside a Svelte component. In a Lithono page templa
 </article>
 ```
 
-Svelte's `{#if}` and `{#each}` map directly to Lit expressions inside `.html` templates (`${when(...)}` / `${cond ? html`...` : nothing}` and `${items.map((item) => html`...`)}` / `${repeat(items, (item) => item.id, (item) => html`...`)}`), with Lit directives auto-imported by the compiler. Preserve stable record keys with `repeat()` when a row contains stateful controls.
+Svelte's `{#if}` and `{#each}` map directly to native `hidden="${!cond}"` or Lit expressions inside `.html` templates (`${cond ? html`...` : nothing}` and `${items.map((item) => html`...`)}` / `${repeat(items, (item) => item.id, (item) => html`...`)}`), with Lit directives auto-imported by the compiler. Preserve stable record keys with `repeat()` when a row contains stateful controls.
 
 ## Native forms remain a good starting point
 
