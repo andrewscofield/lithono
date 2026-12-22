@@ -50,7 +50,7 @@ The result is deliberately inspectable HTML, CSS, and JavaScript. “Close to th
 
 ## Where to go next
 
-- [Install the alpha](/docs/installation) in a fresh application.
+- [Install Lithono](/docs/installation) in a fresh application.
 - [Build your first page](/docs/first-page) with a small server loader.
 - [Explore Chapter House](/docs/bookstore), the recurring bookstore example.
 - [Build Chapter House from a starter](/docs/tutorial-bookstore), with complete files and verified checkpoints from database to deployment.

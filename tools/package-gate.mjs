@@ -16,7 +16,7 @@ function run(command, args, cwd = temp) {
 for (const pkg of ['lithono', 'create-lithono']) {
   run('pnpm', ['pack', '--pack-destination', temp], join(root, 'packages', pkg));
 }
-const tarball = (name) => join(temp, readdirSync(temp).find((file) => file.startsWith(`${name}-0.`) && file.endsWith('.tgz')));
+const tarball = (name) => join(temp, readdirSync(temp).find((file) => file.startsWith(`${name}-`) && file.endsWith('.tgz')));
 // Exercise the packed scaffolder, not its source or an in-workspace template.
 run('pnpm', ['dlx', tarball('create-lithono'), 'app']);
 const app = join(temp, 'app');

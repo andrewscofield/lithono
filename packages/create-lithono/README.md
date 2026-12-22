@@ -1,6 +1,6 @@
 # create-lithono
 
-Scaffold a new [Lithono](https://github.com/lithono/lithono) application.
+Scaffold a new [Lithono](https://github.com/andrewscofield/lithono) application.
 
 ## Usage
 

@@ -17,9 +17,9 @@ These are intentionally starter overlays, not standalone package manifests. The 
 ## Checkpoint 1: a server-rendered catalog
 
 ```shell
-pnpm dlx ./artifacts/create-lithono-0.1.0-alpha.1.tgz ../catalog-checkpoint
+pnpm dlx ./artifacts/create-lithono-0.1.0.tgz ../catalog-checkpoint
 cp -R examples/docs/01-catalog/src/. ../catalog-checkpoint/src/
-pnpm --dir ../catalog-checkpoint add "$PWD/artifacts/lithono-0.1.0-alpha.1.tgz"
+pnpm --dir ../catalog-checkpoint add "$PWD/artifacts/lithono-0.1.0.tgz"
 pnpm --dir ../catalog-checkpoint typecheck
 pnpm --dir ../catalog-checkpoint check
 pnpm --dir ../catalog-checkpoint build
@@ -41,9 +41,9 @@ The source prices are integer USD cents; `usd()` formats only for presentation. 
 Create a second fresh starter; this checkpoint does not build on the first folder:
 
 ```shell
-pnpm dlx ./artifacts/create-lithono-0.1.0-alpha.1.tgz ../delivery-checkpoint
+pnpm dlx ./artifacts/create-lithono-0.1.0.tgz ../delivery-checkpoint
 cp -R examples/docs/02-delivery-preview/src/. ../delivery-checkpoint/src/
-pnpm --dir ../delivery-checkpoint add "$PWD/artifacts/lithono-0.1.0-alpha.1.tgz" 'zod@^4.5.0'
+pnpm --dir ../delivery-checkpoint add "$PWD/artifacts/lithono-0.1.0.tgz" 'zod@^4.5.0'
 pnpm --dir ../delivery-checkpoint typecheck
 pnpm --dir ../delivery-checkpoint check
 pnpm --dir ../delivery-checkpoint build

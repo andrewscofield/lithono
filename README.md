@@ -2,7 +2,7 @@
 
 **A Lit-first, server-first application framework for web components.** Native navigation and forms, explicit server data, light-DOM-first composition, opt-in URL-backed view state, and readable modern JavaScript/CSS.
 
-The local packages in this checkout use version **`0.1.0`**. Routes can send a rendered layout and page shell as soon as ordinary loaders finish, then deliver HTML or structured values through the same response. The [streaming guide](content/docs/rendering.md) covers direct visits, client navigation, refreshes, and per-region batch wrappers.
+Lithono is published on npm as `lithono` and `create-lithono`. Routes can send a rendered layout and page shell as soon as ordinary loaders finish, then deliver HTML or structured values through the same response. The [streaming guide](content/docs/rendering.md) covers direct visits, client navigation, refreshes, and per-region batch wrappers.
 
 ## Work on the framework
 
@@ -34,18 +34,24 @@ as described in [showcase setup](reference/engineering/showcase-setup.md); missi
 reported explicitly. Live-provider smoke checks remain separate from the local
 test substitutes. Existing lists remain the basic shared demo.
 
-## Use the alpha in another application
+## Create a new application
+
+Scaffold a new Lithono application from npm:
 
 ```sh
-pnpm build:packages
-mkdir -p artifacts
-pnpm --filter lithono pack --pack-destination "$PWD/artifacts"
-pnpm --filter create-lithono pack --pack-destination "$PWD/artifacts"
+pnpm create lithono my-app
+cd my-app
+pnpm install
+pnpm dev
 ```
 
-Follow [installation](content/docs/installation.md) to generate a sibling application and install the packages from `artifacts/`. `pnpm test:package` exercises the packaged starter in an independent test application, including strict declarations through real package exports, application `@/` imports, CLI generation, development/production SSR, and Chromium hydration.
+Or install `lithono` in an existing project:
 
-After publication, the intended command is `pnpm create lithono my-app`; it is not yet a promise that the alpha is available in the registry.
+```sh
+pnpm add lithono lit
+```
+
+Follow [installation](content/docs/installation.md) for requirements, generated project checks, and instructions on packing local workspace builds for testing unpublished changes. `pnpm test:package` exercises the packaged starter in an independent test application, including strict declarations through real package exports, application `@/` imports, CLI generation, development/production SSR, and Chromium hydration.
 
 ## Application model
 
@@ -78,7 +84,7 @@ pnpm test:demos:production
 pnpm test:package
 ```
 
-CI runs the same gates on Node 22.13 and Node 24. Local results and the exact tested environment are recorded in [the alpha release record](reference/engineering/RELEASE_ALPHA.md).
+Historical alpha verification notes remain in [the alpha release record](reference/engineering/RELEASE_ALPHA.md).
 
 ## Build and deployment
 
