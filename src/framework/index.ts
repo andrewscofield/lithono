@@ -30,6 +30,8 @@ export type {
   RequestContext,
   RootKind,
   SchemaOptions,
+  ViewTransitionsConfig,
+  ViewTransitionsOptions,
   WebMcpJsonSchema,
   WebMcpPageConfig,
   WebMcpToolConfig,

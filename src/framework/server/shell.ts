@@ -1,7 +1,7 @@
 import type { regionFrames } from './regions.ts';
 import { streamMediaType, type RegionFrame } from '../streaming.ts';
 import type { Context } from 'hono';
-import type { InlinePolicy, LithonoData, PageMeta } from '../types.ts';
+import type { InlinePolicy, LithonoData, PageMeta, ViewTransitionsConfig } from '../types.ts';
 import type { ResolvedAssets } from './assets.ts';
 import { productionDocument } from './production.ts';
 import { deliveryContexts } from './region-context.ts';
@@ -18,7 +18,8 @@ import {
 function headMarkup(
   meta: PageMeta,
   assets: ResolvedAssets,
-  inline: InlinePolicy
+  inline: InlinePolicy,
+  crossDocumentViewTransitions = false
 ): string {
   const description = meta.description
     ? `  <meta name="description" content="${escapeHtml(meta.description)}">\n`
@@ -47,6 +48,9 @@ function headMarkup(
   }
   for (const href of assets.stylesheets.filter((href) => inline === 'none' || linked.has(href))) {
     styles.push(`  <link rel="stylesheet" href="${escapeHtml(href)}">`);
+  }
+  if (crossDocumentViewTransitions) {
+    styles.push('  <style data-lithono-view-transitions>@view-transition{navigation:auto}</style>');
   }
   const preloads = assets.modulePreloads
     .map((href) => `  <link rel="modulepreload" href="${escapeHtml(href)}">`)
@@ -111,6 +115,7 @@ export function streamPageResponse(
     assets: ResolvedAssets;
     lang?: string;
     inline?: InlinePolicy;
+    viewTransitions?: ViewTransitionsConfig;
     importScript?: string;
     envelope?: string;
   }
@@ -122,6 +127,7 @@ export function streamPageResponse(
     assets,
     lang = 'en',
     inline = 'styles',
+    viewTransitions,
     importScript,
     envelope = loadAppHtml(),
   } = options;
@@ -134,9 +140,13 @@ export function streamPageResponse(
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Vary', 'Accept, X-Lithono-Revalidate');
 
+  const crossDocumentViewTransitions =
+    typeof viewTransitions === 'object' &&
+    viewTransitions.enabled !== false &&
+    Boolean(viewTransitions.crossDocument);
   const withLang = envelope.replaceAll('{{lang}}', escapeHtml(lang));
   const withHead = withLang
-    .replace('<!--lithono:meta-->', headMarkup(meta, documentAssets, inline))
+    .replace('<!--lithono:meta-->', headMarkup(meta, documentAssets, inline, crossDocumentViewTransitions))
     .replace('<!--lithono:head-->', '');
   const marker = '<!--lithono:body-->';
   const bodyAt = withHead.indexOf(marker);

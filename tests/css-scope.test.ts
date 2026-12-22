@@ -354,3 +354,52 @@ test('SSR emits data-lithono-scope for scoped Lithono and plain custom elements 
   assert.doesNotMatch(markup, /<test-unscoped-el\b[^>]*data-lithono-scope/);
   assert.match(markup, /<test-plain-scoped\b[^>]*\bdata-lithono-scope/);
 });
+
+test('scopeCss passes through view-transition rules and grouping blocks while scoping regular rules', () => {
+  const input = [
+    '@view-transition { navigation: auto; }',
+    '.poster { view-transition-name: hero-poster; }',
+    '::view-transition-old(hero-poster), ::view-transition-new(hero-poster) { animation-duration: 240ms; }',
+    ':root::view-transition-group(hero-poster) { animation-timing-function: ease-out; }',
+    'html:active-view-transition-type(slide)::view-transition-new(root) { animation: slide-in 200ms ease; }',
+    '@media (prefers-reduced-motion: reduce) {',
+    '  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {',
+    '    animation: none;',
+    '  }',
+    '}',
+    '[data-note="::view-transition-old(root)"] { color: red; }',
+    ':active-view-transition-type(slide) .poster { opacity: 0.9; }',
+  ].join('\n');
+
+  const res = scopeCss(input, 'lithono-page-title');
+  assert.equal(res.changed, true);
+
+  // @view-transition, ::view-transition* rules, and pure view-transition @media stay unwrapped
+  assert.match(res.code, /^@view-transition \{ navigation: auto; \}/);
+  assert.match(
+    res.code,
+    /\n::view-transition-old\(hero-poster\), ::view-transition-new\(hero-poster\) \{ animation-duration: 240ms; \}\n/
+  );
+  assert.match(
+    res.code,
+    /\n:root::view-transition-group\(hero-poster\) \{ animation-timing-function: ease-out; \}\n/
+  );
+  assert.match(
+    res.code,
+    /\nhtml:active-view-transition-type\(slide\)::view-transition-new\(root\) \{ animation: slide-in 200ms ease; \}\n/
+  );
+  assert.match(
+    res.code,
+    /\n@media \(prefers-reduced-motion: reduce\) \{\n  ::view-transition-group\(\*\), ::view-transition-old\(\*\), ::view-transition-new\(\*\) \{\n    animation: none;\n  \}\n\}\n/
+  );
+
+  // Regular rules (including view-transition-name declarations, attribute strings, and page descendants) stay scoped
+  assert.match(
+    res.code,
+    /@scope \(lithono-page-title\) to \(\[data-lithono-scope\] > \*\) \{\n  \.poster \{ view-transition-name: hero-poster; \}\n\}/
+  );
+  assert.match(
+    res.code,
+    /@scope \(lithono-page-title\) to \(\[data-lithono-scope\] > \*\) \{\n  \[data-note="::view-transition-old\(root\)"\] \{ color: red; \}\n  :active-view-transition-type\(slide\) \.poster \{ opacity: 0\.9; \}\n\}/
+  );
+});

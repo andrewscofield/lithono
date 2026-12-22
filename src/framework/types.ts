@@ -187,6 +187,7 @@ export interface LithonoData {
   layoutTags: string[];
   hydrate: boolean;
   mcp?: WebMcpPageConfig;
+  viewTransitions?: ViewTransitionsConfig;
   user?: { id: string; email: string; name: string } | null;
   session?: unknown;
 }
@@ -202,6 +203,19 @@ export type RootKind = 'light' | 'host' | 'shadow';
 /** `styles` inlines whole route stylesheets once; no critical-CSS extraction.
  * `critical` and `all` are compatibility aliases for `styles`. */
 export type InlinePolicy = 'styles' | 'critical' | 'all' | 'none';
+
+export interface ViewTransitionsOptions {
+  /** Enable view transitions for client-side route navigation (default: true). */
+  enabled?: boolean;
+  /** Also wrap same-page revalidation navigations (e.g. query changes) in a view transition (default: false). */
+  samePage?: boolean;
+  /** Emit `@view-transition { navigation: auto; }` for native cross-document navigations (default: false). */
+  crossDocument?: boolean;
+  /** Default view transition types applied to navigations when not overridden per link or call. */
+  types?: string[];
+}
+
+export type ViewTransitionsConfig = boolean | ViewTransitionsOptions;
 
 export interface LithonoPlugin {
   name: string;

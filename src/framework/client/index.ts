@@ -53,6 +53,11 @@ export { revalidateUrlState } from './data.ts';
 export { UrlController } from './controllers.ts';
 export { attachUiDeclarativeBridge } from './ui-bridge.ts';
 export { navigate } from './router.ts';
+export type {
+  LithonoTransitionEventDetail,
+  NavigateOptions,
+  ViewTransitionOption,
+} from './router.ts';
 export {
   WebMcpController,
   configureWebMcp,

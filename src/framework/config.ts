@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadConfigFromFile, type ConfigEnv, type UserConfig } from 'vite';
 import type { LithonoAdapter } from './adapters/index.ts';
-import type { InlinePolicy } from './types.ts';
+import type { InlinePolicy, ViewTransitionsConfig } from './types.ts';
 import type { UiSdkConfigOptions } from './ui-sdk.ts';
 import type { WebMcpGlobalConfig } from './webmcp/types.ts';
 
@@ -46,6 +46,8 @@ export interface LithonoConfig {
   adapter?: LithonoAdapter;
   /** `styles` (default): inline whole route sheets once; `none`: hashed links. No critical extraction. */
   inline?: InlinePolicy;
+  /** Enable View Transitions for client-side route navigations (and optionally cross-document navigations). */
+  viewTransitions?: ViewTransitionsConfig;
   /** WebMCP agent integration defaults */
   webmcp?: WebMcpGlobalConfig;
   /** Custom options passed to Vite (or a function returning Vite config) */

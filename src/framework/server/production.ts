@@ -2,6 +2,7 @@
 export const productionDocument: {
   envelope?: string;
   inline?: import('../types.ts').InlinePolicy;
+  viewTransitions?: import('../types.ts').ViewTransitionsConfig;
   manifest: Record<string, { file: string; src?: string; name?: string; imports?: string[]; css?: string[] }>;
   styles: Record<string, { href: string; text: string }>;
 } = { manifest: {}, styles: {} };

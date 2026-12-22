@@ -649,7 +649,7 @@ export function lithono(options?: LithonoConfig): Plugin {
             if (key.endsWith('.css')) styles[`/${key}`] = value;
           }
         }
-        return `export const productionDocument = ${JSON.stringify({ envelope: loadAppHtml(root), inline: elementConfig.inline ?? 'styles', manifest, styles })};`;
+        return `export const productionDocument = ${JSON.stringify({ envelope: loadAppHtml(root), inline: elementConfig.inline ?? 'styles', ...(elementConfig.viewTransitions !== undefined ? { viewTransitions: elementConfig.viewTransitions } : {}), manifest, styles })};`;
       }
       if (environment === 'client') assertClientBoundary(id);
       if (/[?&](raw|url)(?:&|$)/.test(id)) return null;

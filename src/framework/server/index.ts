@@ -13,6 +13,7 @@ import type {
   PageMeta,
   RequestContext,
   SchemaOptions,
+  ViewTransitionsConfig,
 } from '../types.ts';
 import { HttpError } from '../define.ts';
 import { setJsonSchemaProvider } from '../fields.ts';
@@ -56,6 +57,7 @@ export interface LithonoAppOptions {
   plugins?: LithonoPlugin[];
   schema?: SchemaOptions;
   inline?: InlinePolicy;
+  viewTransitions?: ViewTransitionsConfig;
   /** Additional canonical origins accepted by same-origin action checks behind reverse proxies (e.g. `['https://app.example.com']`). */
   trustedOrigins?: string[];
 }
@@ -437,6 +439,7 @@ async function renderRoute(
     layoutTags: route.layouts.map((layout) => layout.element.tagName),
     hydrate: route.hydrate,
     ...(route.page.mcp !== undefined ? { mcp: route.page.mcp } : {}),
+    ...(options.viewTransitions !== undefined ? { viewTransitions: options.viewTransitions } : {}),
     ...publicData,
     url: state.url,
     layouts: state.layouts,
@@ -451,6 +454,7 @@ async function renderRoute(
     assets,
     lang: options.head?.lang,
     inline: options.inline,
+    viewTransitions: options.viewTransitions,
     data,
   });
 }
@@ -492,9 +496,12 @@ export function createLithonoApp(options: LithonoAppOptions = {}) {
 
   const ready = (async () => {
     setJsonSchemaProvider(options.schema?.toJSONSchema);
-    if (!options.inline) {
+    if (options.inline === undefined || options.viewTransitions === undefined) {
       const config = import.meta.env?.DEV ? await (await import('../config.ts')).loadLithonoConfig() : productionDocument;
-      options.inline = config.inline ?? 'styles';
+      options.inline ??= config.inline ?? 'styles';
+      if (options.viewTransitions === undefined && config.viewTransitions !== undefined) {
+        options.viewTransitions = config.viewTransitions;
+      }
     }
 
     for (const plugin of plugins) {

@@ -236,8 +236,52 @@ function findTopLevelOpenBrace(text: string): number {
   return -1;
 }
 
+function hasViewTransitionPseudo(selector: string): boolean {
+  let i = 0;
+  const len = selector.length;
+  const needle = '::view-transition';
+  while (i < len) {
+    const ch = selector[i]!;
+    if (ch === '/' && selector[i + 1] === '*') {
+      const end = selector.indexOf('*/', i + 2);
+      i = end === -1 ? len : end + 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      i = scanQuotedString(selector, i);
+      continue;
+    }
+    if (ch === '[') {
+      i = scanAttributeBlock(selector, i);
+      continue;
+    }
+    if (
+      ch === ':' &&
+      i + needle.length <= len &&
+      selector.slice(i, i + needle.length).toLowerCase() === needle
+    ) {
+      const next = selector[i + needle.length] ?? '';
+      if (!next || next === '-' || !isIdentChar(next)) return true;
+    }
+    i++;
+  }
+  return false;
+}
+
+function isViewTransitionSelectorRule(body: string): boolean {
+  const openBrace = findTopLevelOpenBrace(body);
+  if (openBrace === -1) return false;
+  const selectorText = body.slice(0, openBrace);
+  const parts = splitTopLevelCommas(selectorText)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return parts.length > 0 && parts.every((part) => hasViewTransitionPseudo(part));
+}
+
 function classifyStatement(body: string): StatementKind {
-  if (!body.startsWith('@')) return 'scoped';
+  if (!body.startsWith('@')) {
+    return isViewTransitionSelectorRule(body) ? 'passthrough' : 'scoped';
+  }
   const match = /^@([A-Za-z_-][A-Za-z0-9_-]*)/.exec(body);
   if (!match) return 'scoped';
   const name = match[1]!.toLowerCase();
@@ -245,7 +289,16 @@ function classifyStatement(body: string): StatementKind {
   if (PASSTHROUGH_AT_RULES.has(name)) return 'passthrough';
   if (name === 'layer') {
     // Statement-form `@layer a, b;` has no top-level block `{ ... }`; block-form `@layer name { ... }` does.
-    return findTopLevelOpenBrace(body) !== -1 ? 'scoped' : 'passthrough';
+    if (findTopLevelOpenBrace(body) === -1) return 'passthrough';
+  }
+  if (GROUPING_AT_RULES.has(name)) {
+    const openBrace = findTopLevelOpenBrace(body);
+    if (openBrace !== -1 && body.endsWith('}')) {
+      const { statements } = splitTopLevelStatements(body.slice(openBrace + 1, -1));
+      if (statements.length > 0 && statements.every((stmt) => stmt.kind === 'passthrough')) {
+        return 'passthrough';
+      }
+    }
   }
   return 'scoped';
 }
