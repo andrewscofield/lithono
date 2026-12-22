@@ -23,9 +23,11 @@ Follow these conventions when building or modifying a Lithono application.
 - **Component tag names must be globally unique** across `src/components/**` (enforced by Vite, `lithono check`, and `lithono generate`).
 - Scaffold new components with `pnpm exec lithono generate <tag>` or `pnpm exec lithono generate <folder>/<tag>`.
 - When a component only needs presentation with zero client JS, omit `<tag>.ts` and use an **HTML + CSS Light-DOM component** (`<tag>.html` + `<tag>.css`) referencing attributes via `this.*` (e.g. `${this.label}`). Lithono auto-generates a Light-DOM `LithonoElement` with `static properties` and `static hydrate = false`.
-- **`.html` templates are Lit `` html`...` `` template literals** (without the outer `` html`...` `` wrapper):
-  - Standard Lit helpers (`html`, `nothing`, `when`, `repeat`, `choose`, `join`, `keyed`, `classMap`, `styleMap`, `ifDefined`, `live`, `unsafeHTML`) are auto-imported whenever referenced inside `${...}`.
-  - Write conditionals with `${when(cond, () => html`...`)}` or `${cond ? html`...` : nothing}` (never `${cond && html`...`}`, which renders `false`/`0` in Lit).
+- **`.html` templates are HTML-first Lit `` html`...` `` template literals** (without the outer `` html`...` `` wrapper):
+  - Standard Lit helpers (`html`, `nothing`, `repeat`, `choose`, `join`, `keyed`, `classMap`, `styleMap`, `ifDefined`, `live`, `unsafeHTML`) are auto-imported whenever referenced inside `${...}`.
+  - **Guard empty components in `.ts`, not `.html`:** override `shouldRender(): boolean` on `LithonoElement` (e.g. `shouldRender() { return Boolean(this.item); }`) instead of wrapping the entire `.html` template in a conditional.
+  - **Use native `hidden="${!cond}"` for simple optional text/decorative nodes** (Lithono compiles `hidden` to `?hidden`), and **compact `${cond ? html`...` : nothing}`** for structural, interactive, media, or child-component branches. Avoid `when(...)`, never wrap conditions in redundant `Boolean(...)`, and never use `${cond && html`...`}` (which renders `false`/`0` in Lit).
+  - **Keep attributes HTML-clean:** pass booleans directly to ARIA states (`aria-pressed="${this.isSelected}"` instead of `${this.isSelected ? 'true' : 'false'}`), prefer `?data-*` attributes or `classMap` / `.ts` getters over chained inline attribute ternaries.
   - Write loops with `${items.map((item) => html`...`)}` or `${repeat(items, (item) => item.id, (item) => html`...`)}`.
   - Do not use deprecated `<lithono-if>` / `<lithono-each>` tags in new code.
   - In component `.html` files, reference class fields and handlers via `this.` (e.g. `${this.count}`, `@click="${this.increment}"`). In `page.html` / `layout.html`, prefer explicit `${data.*}`, `${params.*}`, and `${actions.*}`.
@@ -57,12 +59,7 @@ Follow these conventions when building or modifying a Lithono application.
   ```
 - **Never paste raw `<svg><path .../></svg>` into `src/pages/` or `src/components/` HTML templates.** `<lithono-icon>` compiles to a shared `virtual:lithono-icon/<name>` module so each icon's SVG is bundled once regardless of how many places use it.
 - Always include the closing `</lithono-icon>` tag.
-- `name` must be static. For conditional icons, use a Lit conditional expression around static `<lithono-icon>` tags:
-  ```html
-  ${running
-    ? html`<lithono-icon name="stop"></lithono-icon>`
-    : html`<lithono-icon name="play"></lithono-icon>`}
-  ```
+- `name` can be a static icon name (`name="search"`), a string-literal ternary (`name="${this.running ? 'stop' : 'play'}"`), or a sibling `.ts` getter/property typed or returning a closed string-literal union (`get mediaIcon(): 'user' | 'film'` → `<lithono-icon name="${this.mediaIcon}" size="24"></lithono-icon>`). All referenced icons are still statically bundled and tree-shaken. Use `hidden="${!cond}"` to toggle an icon's visibility cleanly without a ternary wrapper.
 
 ## 6. Clean Code & Formatting
 

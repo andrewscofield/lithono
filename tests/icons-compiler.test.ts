@@ -134,3 +134,84 @@ test('<lithono-icon> validates static icon names, missing files, path traversal,
     );
   });
 });
+
+test('<lithono-icon> supports statically-narrowed ternaries, sibling .ts getters, and hidden prop', async () => {
+  await withTempApp(async (root) => {
+    mkdirSync(join(root, 'src/assets/icons'), { recursive: true });
+    mkdirSync(join(root, 'src/components/media-badge'), { recursive: true });
+    writeFileSync(join(root, 'src/assets/icons/user.svg'), '<svg viewBox="0 0 24 24"><circle r="4" /></svg>');
+    writeFileSync(join(root, 'src/assets/icons/film.svg'), '<svg viewBox="0 0 24 24"><rect width="12" height="12" /></svg>');
+    writeFileSync(
+      join(root, 'src/components/media-badge/media-badge.ts'),
+      `import { LithonoElement } from 'lithono/client';
+export default class MediaBadge extends LithonoElement {
+  mediaType: 'person' | 'movie' = 'movie';
+  dynamicName: string = 'film';
+
+  get typedIcon(): 'user' | 'film' {
+    return this.mediaType === 'person' ? 'user' : 'film';
+  }
+
+  get inferredIcon() {
+    if (this.mediaType === 'person') return 'user';
+    return 'film';
+  }
+}
+`
+    );
+
+    const htmlFile = join(root, 'src/components/media-badge/media-badge.html');
+
+    // 1. Inline ternary
+    const inline = compileComponentRender(
+      htmlFile,
+      `<lithono-icon name="\${this.mediaType === 'person' ? 'user' : 'film'}" size="32" hidden="\${!this.visible}"></lithono-icon>`
+    );
+    assert.ok(inline.imports.some((line) => line.includes('virtual:lithono-icon/user')));
+    assert.ok(inline.imports.some((line) => line.includes('virtual:lithono-icon/film')));
+    assert.match(inline.renderMethod, /hidden: !this\.visible/);
+    assert.match(inline.renderMethod, /"user": __lithonoIcon_0, "film": __lithonoIcon_1/);
+
+    // 2. Sibling .ts getter with literal union return type
+    const fromTypedGetter = compileComponentRender(
+      htmlFile,
+      `<lithono-icon name="\${this.typedIcon}" size="24"></lithono-icon>`
+    );
+    assert.ok(fromTypedGetter.imports.some((line) => line.includes('virtual:lithono-icon/user')));
+    assert.ok(fromTypedGetter.imports.some((line) => line.includes('virtual:lithono-icon/film')));
+    assert.match(fromTypedGetter.renderMethod, /\[this\.typedIcon\]/);
+
+    // 3. Sibling .ts getter with inferred literal return statements
+    const fromInferredGetter = compileComponentRender(
+      htmlFile,
+      `<lithono-icon name="\${this.inferredIcon}"></lithono-icon>`
+    );
+    assert.ok(fromInferredGetter.imports.some((line) => line.includes('virtual:lithono-icon/user')));
+    assert.ok(fromInferredGetter.imports.some((line) => line.includes('virtual:lithono-icon/film')));
+
+    // 4. Unconstrained dynamic string fails at compile time with clear guidance
+    assert.throws(
+      () =>
+        compileComponentRender(
+          htmlFile,
+          `<lithono-icon name="\${this.dynamicName}"></lithono-icon>`
+        ),
+      /could not be narrowed to static icon names/
+    );
+
+    // 5. Compiled icon module renders ?hidden when props.hidden is truthy and omits it when falsy
+    const modCode = compileIconModule('<svg viewBox="0 0 24 24"><path d="M5 12h14" /></svg>', 'check')
+      .replace("'lit'", JSON.stringify(import.meta.resolve('lit')))
+      .replace(
+        "'lit/directives/if-defined.js'",
+        JSON.stringify(import.meta.resolve('lit/directives/if-defined.js'))
+      );
+    const mod = (await import(`data:text/javascript;base64,${Buffer.from(modCode).toString('base64')}`)) as {
+      default: (props?: Record<string, unknown>) => unknown;
+    };
+    const visibleHtml = await collectResult(render(html`${mod.default({ hidden: false })}`));
+    assert.doesNotMatch(visibleHtml, /(?<!-)hidden(?=[\s>=])/);
+    const hiddenHtml = await collectResult(render(html`${mod.default({ hidden: true })}`));
+    assert.match(hiddenHtml, /(?<!-)hidden(?=[\s>=])/);
+  });
+});

@@ -107,3 +107,52 @@ test('lithono check exits 0 with soft warnings by default and exits 1 with --str
     assert.match(strict.stderr, /lithono check --strict failed: 1 warning\(s\)/);
   });
 });
+
+test('checkProjectConventions flags when(), redundant Boolean() conditions, and whole-file conditional wrappers', () => {
+  withTempProject((root) => {
+    mkdirSync(join(root, 'src/pages'), { recursive: true });
+    mkdirSync(join(root, 'src/components/noisy-card'), { recursive: true });
+    mkdirSync(join(root, 'src/components/clean-card'), { recursive: true });
+
+    writeFileSync(join(root, 'src/pages/page.html'), '<main><noisy-card></noisy-card><clean-card></clean-card></main>');
+    writeFileSync(
+      join(root, 'src/components/noisy-card/noisy-card.ts'),
+      `import { LithonoElement } from 'lithono/client';
+export default class NoisyCard extends LithonoElement {
+  item: { title: string } | null = null;
+}
+`
+    );
+    writeFileSync(
+      join(root, 'src/components/noisy-card/noisy-card.html'),
+      '${when(Boolean(this.item), () => html`<article>${this.item?.title}</article>`)}'
+    );
+
+    writeFileSync(
+      join(root, 'src/components/clean-card/clean-card.ts'),
+      `import { LithonoElement } from 'lithono/client';
+export default class CleanCard extends LithonoElement {
+  item: { title: string; year?: string } | null = null;
+  shouldRender(): boolean {
+    return Boolean(this.item);
+  }
+}
+`
+    );
+    writeFileSync(
+      join(root, 'src/components/clean-card/clean-card.html'),
+      '<article><h2>${this.item?.title}</h2><span hidden="${!this.item?.year}">${this.item?.year}</span></article>'
+    );
+
+    const warnings = checkProjectConventions(root);
+    const noisyRules = warnings
+      .filter((w) => w.file === 'src/components/noisy-card/noisy-card.html')
+      .map((w) => w.rule);
+    const cleanWarnings = warnings.filter((w) => w.file.includes('clean-card'));
+
+    assert.ok(noisyRules.includes('prefer-ternary-or-hidden'));
+    assert.ok(noisyRules.includes('redundant-boolean-condition'));
+    assert.ok(noisyRules.includes('prefer-should-render'));
+    assert.deepEqual(cleanWarnings, []);
+  });
+});

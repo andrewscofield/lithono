@@ -4,7 +4,7 @@ import ts from 'typescript-parser';
 import { listPageHtml } from '../compiler/files.ts';
 import { findDuplicateComponentTags } from '../compiler/fragments.ts';
 import { compileComponentRender, compileHtmlModule } from '../compiler/html.ts';
-import { analyzeModule } from '../compiler/parser.ts';
+import { analyzeModule, interpolations, parseModule } from '../compiler/parser.ts';
 import { extractExpressions, freeIdents } from '../compiler/scope.ts';
 
 export interface ConventionWarning {
@@ -66,6 +66,122 @@ function compiledRenderBody(renderMethod: string): string {
   return renderMethod.slice(start + 5, end);
 }
 
+function isBooleanCall(node: ts.Expression): boolean {
+  if (ts.isParenthesizedExpression(node)) return isBooleanCall(node.expression);
+  return (
+    ts.isCallExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === 'Boolean' &&
+    node.arguments.length === 1
+  );
+}
+
+function isNothingIdentifier(node: ts.Expression): boolean {
+  if (ts.isParenthesizedExpression(node)) return isNothingIdentifier(node.expression);
+  return ts.isIdentifier(node) && node.text === 'nothing';
+}
+
+function isHtmlTaggedTemplate(node: ts.Expression): boolean {
+  if (ts.isParenthesizedExpression(node)) return isHtmlTaggedTemplate(node.expression);
+  return (
+    ts.isTaggedTemplateExpression(node) &&
+    ts.isIdentifier(node.tag) &&
+    node.tag.text === 'html'
+  );
+}
+
+function containsBooleanCondition(node: ts.Expression): boolean {
+  if (isBooleanCall(node)) return true;
+  if (ts.isParenthesizedExpression(node)) return containsBooleanCondition(node.expression);
+  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+    return containsBooleanCondition(node.operand);
+  }
+  if (
+    ts.isBinaryExpression(node) &&
+    (node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
+      node.operatorToken.kind === ts.SyntaxKind.BarBarToken)
+  ) {
+    return containsBooleanCondition(node.left) || containsBooleanCondition(node.right);
+  }
+  return false;
+}
+
+function inspectTemplateExpressions(
+  source: string,
+  file: string
+): {
+  hasWhenCall: boolean;
+  hasRedundantBooleanCondition: boolean;
+  isWholeFileConditional: boolean;
+} {
+  let hasWhenCall = false;
+  let hasRedundantBooleanCondition = false;
+  let isWholeFileConditional = false;
+
+  const trimmed = source.trim();
+  const spans = interpolations(source, file);
+
+  const visitExpr = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'when') {
+      hasWhenCall = true;
+      const condArg = node.arguments[0];
+      if (condArg && containsBooleanCondition(condArg)) {
+        hasRedundantBooleanCondition = true;
+      }
+    }
+    if (ts.isConditionalExpression(node)) {
+      if (containsBooleanCondition(node.condition)) {
+        hasRedundantBooleanCondition = true;
+      }
+    }
+    if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+      if (isBooleanCall(node.operand)) {
+        hasRedundantBooleanCondition = true;
+      }
+    }
+    ts.forEachChild(node, visitExpr);
+  };
+
+  for (const span of spans) {
+    try {
+      const ast = parseModule(`const __expr = (${span.expression}\n);`, 'template-expr.ts');
+      const stmt = ast.statements[0];
+      if (stmt && ts.isVariableStatement(stmt)) {
+        const init = stmt.declarationList.declarations[0]?.initializer;
+        if (init) {
+          visitExpr(init);
+          if (
+            spans.length === 1 &&
+            trimmed.startsWith('${') &&
+            trimmed.endsWith('}') &&
+            source.slice(span.start, span.end).trim() === trimmed
+          ) {
+            const unwrapped = ts.isParenthesizedExpression(init) ? init.expression : init;
+            if (
+              ts.isConditionalExpression(unwrapped) &&
+              ((isHtmlTaggedTemplate(unwrapped.whenTrue) && isNothingIdentifier(unwrapped.whenFalse)) ||
+                (isNothingIdentifier(unwrapped.whenTrue) && isHtmlTaggedTemplate(unwrapped.whenFalse)))
+            ) {
+              isWholeFileConditional = true;
+            } else if (
+              ts.isCallExpression(unwrapped) &&
+              ts.isIdentifier(unwrapped.expression) &&
+              unwrapped.expression.text === 'when' &&
+              unwrapped.arguments.length <= 2
+            ) {
+              isWholeFileConditional = true;
+            }
+          }
+        }
+      }
+    } catch {
+      // Syntax errors are reported by the template compiler.
+    }
+  }
+
+  return { hasWhenCall, hasRedundantBooleanCondition, isWholeFileConditional };
+}
+
 export function checkProjectConventions(root: string): ConventionWarning[] {
   const warnings: ConventionWarning[] = [];
 
@@ -115,7 +231,7 @@ export function checkProjectConventions(root: string): ConventionWarning[] {
         file: rel,
         rule: 'deprecated-control-tag',
         message:
-          '<lithono-if> and <lithono-each> are deprecated. Templates are Lit html`` literals: use ${when(cond, () => html`...`)} / ${cond ? html`...` : nothing} and ${items.map((item) => html`...`)} / ${repeat(...)}.',
+          '<lithono-if> and <lithono-each> are deprecated. Templates are Lit html`` literals: use `hidden="${!cond}"` for simple text/decorative elements, `${cond ? html`...` : nothing}` for structural blocks, and `${items.map((item) => html`...`)}` / `${repeat(...)}`.',
       });
     }
     if (/\$\{[^}]*&&\s*html\s*`/.test(source)) {
@@ -123,7 +239,24 @@ export function checkProjectConventions(root: string): ConventionWarning[] {
         file: rel,
         rule: 'falsy-and-template',
         message:
-          'Avoid `${cond && html`...`}` in templates: Lit renders `false` and `0` as text. Use `${when(cond, () => html`...`)}` or `${cond ? html`...` : nothing}`.',
+          'Avoid `${cond && html`...`}` in templates: Lit renders `false` and `0` as text. Use `hidden="${!cond}"` for simple text/decorative elements or `${cond ? html`...` : nothing}`.',
+      });
+    }
+    const exprChecks = inspectTemplateExpressions(source, abs);
+    if (exprChecks.hasWhenCall) {
+      warnings.push({
+        file: rel,
+        rule: 'prefer-ternary-or-hidden',
+        message:
+          'Avoid `when(...)` in templates. Use `hidden="${!cond}"` for simple text/decorative elements or `${cond ? html`...` : nothing}` for structural, interactive, or media blocks.',
+      });
+    }
+    if (exprChecks.hasRedundantBooleanCondition) {
+      warnings.push({
+        file: rel,
+        rule: 'redundant-boolean-condition',
+        message:
+          'Avoid redundant `Boolean(...)` wrappers inside template conditions. JavaScript conditionals and Lit `when()` already evaluate truthiness directly.',
       });
     }
     if (pageHtmlSet.has(rel)) {
@@ -142,6 +275,13 @@ export function checkProjectConventions(root: string): ConventionWarning[] {
     } else {
       const siblingTs = abs.replace(/\.html$/, '.ts');
       if (existsSync(siblingTs)) {
+        if (exprChecks.isWholeFileConditional) {
+          warnings.push({
+            file: rel,
+            rule: 'prefer-should-render',
+            message: `Avoid wrapping an entire component template in a conditional. Implement \`shouldRender(): boolean\` in ${basename(siblingTs)} so the template starts directly with HTML.`,
+          });
+        }
         try {
           const tsSource = readFileSync(siblingTs, 'utf8');
           const analysis = analyzeModule(tsSource, siblingTs);

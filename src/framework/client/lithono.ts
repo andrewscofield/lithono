@@ -25,6 +25,7 @@ export function detachedRenderRoot(): HTMLElement | DocumentFragment {
 
 export interface LithonoHost {
   staticRoot: RootKind;
+  shouldRender(): boolean;
   pageData<T = unknown>(): T;
   actions<TActions = Record<string, ActionDefinition>>(): InferActionClient<TActions>;
   readonly lithono: ReturnType<typeof getLithonoData>;
@@ -45,6 +46,10 @@ export function Lithono<TBase extends Constructor<HTMLElement>>(
 
     get staticRoot(): RootKind {
       return ((this.constructor as typeof LithonoElementMixin).root ?? 'light') as RootKind;
+    }
+
+    shouldRender(): boolean {
+      return true;
     }
 
     connectedCallback(): void {

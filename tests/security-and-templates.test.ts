@@ -143,7 +143,7 @@ test('checkProjectConventions does not warn on explicit data.* pages or this.* c
     mkdirSync(join(root, 'src/components/stock-counter'), { recursive: true });
     writeFileSync(
       join(root, 'src/pages/page.html'),
-      `<main>${'${when(data.ready, () => html`<p>${data.title}</p>`)}'}</main>`
+      `<main>${'${data.ready ? html`<p>${data.title}</p>` : nothing}'}</main>`
     );
     writeFileSync(
       join(root, 'src/components/stock-counter/stock-counter.ts'),

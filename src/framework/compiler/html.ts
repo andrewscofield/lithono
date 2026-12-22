@@ -142,6 +142,7 @@ const ICON_PROP_MAP: Record<string, string> = {
   id: 'id',
   title: 'title',
   role: 'role',
+  hidden: 'hidden',
   'aria-label': 'ariaLabel',
   'aria-labelledby': 'ariaLabelledby',
   'aria-hidden': 'ariaHidden',
@@ -165,6 +166,223 @@ function unwrapExpr(value: string): string {
     return trimmed.slice(2, -1).trim();
   }
   return trimmed;
+}
+
+interface SiblingIconContext {
+  file: string;
+  classNode: ts.ClassDeclaration;
+  typeAliases: Map<string, ts.TypeNode>;
+}
+
+function loadSiblingIconContext(htmlFile: string): SiblingIconContext | undefined {
+  if (!htmlFile.endsWith('.html')) return undefined;
+  const tsFile = htmlFile.replace(/\.html$/, '.ts');
+  if (!existsSync(tsFile)) return undefined;
+  try {
+    const src = readFileSync(tsFile, 'utf8');
+    const ast = parseModule(src, tsFile);
+    const analysis = analyzeModule(src, tsFile);
+    if (!analysis.classNode) return undefined;
+    const typeAliases = new Map<string, ts.TypeNode>();
+    for (const stmt of ast.statements) {
+      if (ts.isTypeAliasDeclaration(stmt)) {
+        typeAliases.set(stmt.name.text, stmt.type);
+      }
+    }
+    return { file: tsFile, classNode: analysis.classNode, typeAliases };
+  } catch {
+    return undefined;
+  }
+}
+
+function extractIconsFromTypeNode(
+  typeNode: ts.TypeNode,
+  typeAliases: Map<string, ts.TypeNode>,
+  seen = new Set<string>()
+): string[] | null {
+  if (ts.isParenthesizedTypeNode(typeNode)) {
+    return extractIconsFromTypeNode(typeNode.type, typeAliases, seen);
+  }
+  if (ts.isLiteralTypeNode(typeNode)) {
+    if (ts.isStringLiteral(typeNode.literal)) {
+      return typeNode.literal.text ? [typeNode.literal.text] : [];
+    }
+    if (typeNode.literal.kind === ts.SyntaxKind.NullKeyword) return [];
+    return null;
+  }
+  if (typeNode.kind === ts.SyntaxKind.UndefinedKeyword || typeNode.kind === ts.SyntaxKind.NullKeyword) {
+    return [];
+  }
+  if (ts.isUnionTypeNode(typeNode)) {
+    const out: string[] = [];
+    for (const member of typeNode.types) {
+      const part = extractIconsFromTypeNode(member, typeAliases, seen);
+      if (part === null) return null;
+      out.push(...part);
+    }
+    return out;
+  }
+  if (ts.isTypeReferenceNode(typeNode) && ts.isIdentifier(typeNode.typeName)) {
+    const name = typeNode.typeName.text;
+    if (seen.has(name)) return null;
+    const alias = typeAliases.get(name);
+    if (!alias) return null;
+    seen.add(name);
+    return extractIconsFromTypeNode(alias, typeAliases, seen);
+  }
+  return null;
+}
+
+function collectFunctionReturns(body: ts.Block): ts.Expression[] | null {
+  const returns: ts.Expression[] = [];
+  let hasEmptyReturn = false;
+  function visit(node: ts.Node): void {
+    if (
+      ts.isFunctionDeclaration(node) ||
+      ts.isFunctionExpression(node) ||
+      ts.isArrowFunction(node) ||
+      ts.isClassDeclaration(node) ||
+      ts.isClassExpression(node)
+    ) {
+      return;
+    }
+    if (ts.isReturnStatement(node)) {
+      if (node.expression) returns.push(node.expression);
+      else hasEmptyReturn = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  }
+  ts.forEachChild(body, visit);
+  if (returns.length === 0 && !hasEmptyReturn) return null;
+  return returns;
+}
+
+function extractIconsFromExpression(
+  node: ts.Expression,
+  siblingCtx?: SiblingIconContext,
+  seenMembers = new Set<string>()
+): string[] | null {
+  if (ts.isParenthesizedExpression(node)) {
+    return extractIconsFromExpression(node.expression, siblingCtx, seenMembers);
+  }
+  if (ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) {
+    const fromType = siblingCtx
+      ? extractIconsFromTypeNode(node.type, siblingCtx.typeAliases)
+      : extractIconsFromTypeNode(node.type, new Map());
+    if (fromType && fromType.length > 0) return fromType;
+    return extractIconsFromExpression(node.expression, siblingCtx, seenMembers);
+  }
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+    return node.text ? [node.text] : [];
+  }
+  if (
+    node.kind === ts.SyntaxKind.NullKeyword ||
+    (ts.isIdentifier(node) && node.text === 'undefined')
+  ) {
+    return [];
+  }
+  if (ts.isConditionalExpression(node)) {
+    const left = extractIconsFromExpression(node.whenTrue, siblingCtx, seenMembers);
+    const right = extractIconsFromExpression(node.whenFalse, siblingCtx, seenMembers);
+    if (left === null || right === null) return null;
+    return [...left, ...right];
+  }
+  if (
+    siblingCtx &&
+    ts.isPropertyAccessExpression(node) &&
+    node.expression.kind === ts.SyntaxKind.ThisKeyword
+  ) {
+    const memberName = node.name.text;
+    if (seenMembers.has(memberName)) return null;
+    seenMembers.add(memberName);
+    for (const member of siblingCtx.classNode.members) {
+      if (!member.name || !ts.isIdentifier(member.name) || member.name.text !== memberName) {
+        continue;
+      }
+      if (ts.isGetAccessorDeclaration(member)) {
+        if (member.type) {
+          return extractIconsFromTypeNode(member.type, siblingCtx.typeAliases);
+        }
+        if (member.body) {
+          const returns = collectFunctionReturns(member.body);
+          if (!returns) return null;
+          const out: string[] = [];
+          for (const ret of returns) {
+            const part = extractIconsFromExpression(ret, siblingCtx, seenMembers);
+            if (part === null) return null;
+            out.push(...part);
+          }
+          return out;
+        }
+      }
+      if (ts.isPropertyDeclaration(member)) {
+        if (member.type) {
+          return extractIconsFromTypeNode(member.type, siblingCtx.typeAliases);
+        }
+        if (member.initializer) {
+          return extractIconsFromExpression(member.initializer, siblingCtx, seenMembers);
+        }
+      }
+    }
+  }
+  if (
+    siblingCtx &&
+    ts.isCallExpression(node) &&
+    ts.isPropertyAccessExpression(node.expression) &&
+    node.expression.expression.kind === ts.SyntaxKind.ThisKeyword
+  ) {
+    const methodName = node.expression.name.text;
+    if (seenMembers.has(methodName)) return null;
+    seenMembers.add(methodName);
+    for (const member of siblingCtx.classNode.members) {
+      if (
+        ts.isMethodDeclaration(member) &&
+        member.name &&
+        ts.isIdentifier(member.name) &&
+        member.name.text === methodName
+      ) {
+        if (member.type) {
+          const fromType = extractIconsFromTypeNode(member.type, siblingCtx.typeAliases);
+          if (fromType && fromType.length > 0) return fromType;
+        }
+        if (member.body) {
+          const returns = collectFunctionReturns(member.body);
+          if (!returns) return null;
+          const out: string[] = [];
+          for (const ret of returns) {
+            const part = extractIconsFromExpression(ret, siblingCtx, seenMembers);
+            if (part === null) return null;
+            out.push(...part);
+          }
+          return out;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function resolveDynamicIconNames(
+  expr: string,
+  fromFile: string
+): { names: string[]; watchedFile?: string } | null {
+  try {
+    const ast = parseModule(`const __icon = (${expr}\n);`, 'icon-expr.ts');
+    const decl = ast.statements[0];
+    if (!decl || !ts.isVariableStatement(decl)) return null;
+    const init = decl.declarationList.declarations[0]?.initializer;
+    if (!init) return null;
+    const siblingCtx = loadSiblingIconContext(fromFile);
+    const names = extractIconsFromExpression(init, siblingCtx);
+    if (!names || names.length === 0) return null;
+    return {
+      names: [...new Set(names)],
+      watchedFile: siblingCtx?.file,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function stampFragmentScopeMapped(input: MappedText, tagName: string): MappedText {
@@ -396,19 +614,15 @@ function transformBody(
         if (nameAttr == null || !nameAttr.trim()) {
           fail('<lithono-icon> requires a static name="..." attribute');
         }
-        const iconName = nameAttr.trim();
-        let iconPath: string;
-        try {
-          iconPath = resolveIconPath(projectRootFromFile(fromFile || ctx.fromFile), iconName);
-        } catch (error) {
-          fail(error instanceof Error ? error.message.replace(/^Lithono:\s*/, '') : String(error));
-        }
-        ctx.watchFiles.add(iconPath);
-        let ident = ctx.icons.get(iconName);
-        if (!ident) {
-          ident = `__lithonoIcon_${ctx.icons.size}`;
-          ctx.icons.set(iconName, ident);
-        }
+        const trimmedName = nameAttr.trim();
+        const nameSpans = interpolations(trimmedName, fromFile || ctx.fromFile);
+        const isDynamicName =
+          nameSpans.length === 1 &&
+          trimmedName.startsWith('${') &&
+          trimmedName.endsWith('}') &&
+          nameSpans[0]!.start === 0 &&
+          nameSpans[0]!.end === trimmedName.length;
+
         const propEntries: string[] = [];
         for (const attr of node.attrs) {
           if (attr.name === 'name') continue;
@@ -430,11 +644,66 @@ function transformBody(
             for (const expr of extractExpressions(val)) ctx.extraExprs.push(expr);
             const escaped = val.replaceAll('`', '\\`');
             propEntries.push(`${propKey}: \`${escaped}\``);
+          } else if (attr.name === 'hidden') {
+            propEntries.push(`hidden: ${val === 'false' ? 'false' : 'true'}`);
           } else {
             propEntries.push(`${propKey}: ${JSON.stringify(val)}`);
           }
         }
-        const call = propEntries.length ? `${ident}({ ${propEntries.join(', ')} })` : `${ident}()`;
+        const propsArg = propEntries.length ? `{ ${propEntries.join(', ')} }` : '';
+
+        if (isDynamicName) {
+          const expr = unwrapExpr(trimmedName);
+          const resolved = resolveDynamicIconNames(expr, fromFile || ctx.fromFile);
+          if (!resolved) {
+            fail(
+              `<lithono-icon name="\${${expr}}"> could not be narrowed to static icon names. Use a string-literal ternary (e.g. "\${cond ? 'user' : 'film'}") or type the sibling .ts getter/property as a string-literal union (e.g. "'user' | 'film'").`
+            );
+          }
+          if (resolved.watchedFile) ctx.watchFiles.add(resolved.watchedFile);
+          ctx.extraExprs.push(expr);
+          const projectRoot = projectRootFromFile(fromFile || ctx.fromFile);
+          const entries: string[] = [];
+          for (const iconName of resolved.names) {
+            let iconPath: string;
+            try {
+              iconPath = resolveIconPath(projectRoot, iconName);
+            } catch (error) {
+              fail(
+                error instanceof Error ? error.message.replace(/^Lithono:\s*/, '') : String(error)
+              );
+            }
+            ctx.watchFiles.add(iconPath);
+            let ident = ctx.icons.get(iconName);
+            if (!ident) {
+              ident = `__lithonoIcon_${ctx.icons.size}`;
+              ctx.icons.set(iconName, ident);
+            }
+            entries.push(`${JSON.stringify(iconName)}: ${ident}`);
+          }
+          const call = `({ ${entries.join(', ')} }[${expr}]?.(${propsArg}) ?? nothing)`;
+          ops.push({
+            start: loc.startOffset,
+            end: loc.endOffset,
+            text: `\${${call}}`,
+          });
+          continue;
+        }
+
+        const iconName = trimmedName;
+        let iconPath: string;
+        try {
+          iconPath = resolveIconPath(projectRootFromFile(fromFile || ctx.fromFile), iconName);
+        } catch (error) {
+          fail(error instanceof Error ? error.message.replace(/^Lithono:\s*/, '') : String(error));
+        }
+        ctx.watchFiles.add(iconPath);
+        let ident = ctx.icons.get(iconName);
+        if (!ident) {
+          ident = `__lithonoIcon_${ctx.icons.size}`;
+          ctx.icons.set(iconName, ident);
+        }
+        const call = propsArg ? `${ident}(${propsArg})` : `${ident}()`;
         ops.push({
           start: loc.startOffset,
           end: loc.endOffset,
@@ -982,7 +1251,7 @@ export function compileComponentRender(
   const helpers = collectLitHelpers(body);
   const coreLit = [
     'html',
-    ...(helpers.core.has('nothing') ? ['nothing'] : []),
+    'nothing',
     ...(helpers.core.has('noChange') ? ['noChange'] : []),
   ];
   const needsRenderLight = helpers.core.has('renderLight');
@@ -1005,15 +1274,17 @@ export function compileComponentRender(
   for (const [name, ident] of icons.entries()) {
     imports.push(`import ${ident} from ${JSON.stringify(`${ICON_VIRTUAL_PREFIX}${name}`)};`);
   }
+  const renderPrefix =
+    "function () { if (typeof this.shouldRender === 'function' && !this.shouldRender()) return nothing; return html`";
   parseJavaScript(
-    `${imports.join('\n')}\nconst __render = function () { return html\`${body}\`; };`,
+    `${imports.join('\n')}\nconst __render = ${renderPrefix}${body}\`; };`,
     `${file}.generated.js`
   );
   return {
     imports,
-    renderMethod: `function () { return html\`${body}\`; }`,
+    renderMethod: `${renderPrefix}${body}\`; }`,
     mappedRender: joinText(
-      generatedText('function () { return html`'),
+      generatedText(renderPrefix),
       mapped,
       generatedText('`; }')
     ),

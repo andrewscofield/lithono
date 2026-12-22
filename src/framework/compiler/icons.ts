@@ -160,7 +160,7 @@ export default function icon(props = {}) {
   const role = props.role ?? ${litOrUndef('role')};
   const isDecorative = !ariaLabel && !ariaLabelledby && role !== 'img';
   const ariaHidden = props.ariaHidden ?? ${litOrUndef('aria-hidden')} ?? (isDecorative ? 'true' : undefined);
-  return html\`<svg${staticAttrPrefix} class=\${cls} width=\${ifDefined(props.width ?? props.size ?? ${litOrUndef('width')})} height=\${ifDefined(props.height ?? props.size ?? ${litOrUndef('height')})} style=\${ifDefined(style)} role=\${ifDefined(role)} aria-label=\${ifDefined(ariaLabel)} aria-labelledby=\${ifDefined(ariaLabelledby)} aria-hidden=\${ifDefined(ariaHidden)} id=\${ifDefined(props.id ?? ${litOrUndef('id')})} title=\${ifDefined(props.title ?? ${litOrUndef('title')})}>\${body}</svg>\`;
+  return html\`<svg${staticAttrPrefix} class=\${cls} ?hidden=\${Boolean(props.hidden)} width=\${ifDefined(props.width ?? props.size ?? ${litOrUndef('width')})} height=\${ifDefined(props.height ?? props.size ?? ${litOrUndef('height')})} style=\${ifDefined(style)} role=\${ifDefined(role)} aria-label=\${ifDefined(ariaLabel)} aria-labelledby=\${ifDefined(ariaLabelledby)} aria-hidden=\${ifDefined(ariaHidden)} id=\${ifDefined(props.id ?? ${litOrUndef('id')})} title=\${ifDefined(props.title ?? ${litOrUndef('title')})}>\${body}</svg>\`;
 }
 `;
 }
