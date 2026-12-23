@@ -1,6 +1,6 @@
 {
   "name": "lithono",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Lit-first, server-first web-component framework with Hono, Vite, Edge SSR, WebMCP, and Vercel UI SDK support",
   "license": "MIT",
   "repository": {
