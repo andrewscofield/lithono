@@ -35,7 +35,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "build": "tsc index.ts --outDir dist --target ES2022 --module NodeNext --moduleResolution NodeNext --skipLibCheck",
+    "build": "tsc --ignoreConfig index.ts --outDir dist --target ES2022 --module NodeNext --moduleResolution NodeNext --types node --skipLibCheck",
     "prepack": "pnpm build"
   }
 }

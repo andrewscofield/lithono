@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadConfigFromFile, type ConfigEnv, type UserConfig } from 'vite';
 import type { LithonoAdapter } from './adapters/index.ts';
-import type { InlinePolicy, ViewTransitionsConfig } from './types.ts';
+import type { HistoryCacheConfig, InlinePolicy, ViewTransitionsConfig } from './types.ts';
 import type { UiSdkConfigOptions } from './ui-sdk.ts';
 import type { WebMcpGlobalConfig } from './webmcp/types.ts';
 
@@ -48,6 +48,8 @@ export interface LithonoConfig {
   inline?: InlinePolicy;
   /** Enable View Transitions for client-side route navigations (and optionally cross-document navigations). */
   viewTransitions?: ViewTransitionsConfig;
+  /** Enable in-memory Back/Forward route snapshot cache for instant scroll & state restoration on `popstate`. */
+  historyCache?: HistoryCacheConfig;
   /** WebMCP agent integration defaults */
   webmcp?: WebMcpGlobalConfig;
   /** Custom options passed to Vite (or a function returning Vite config) */

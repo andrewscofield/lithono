@@ -420,3 +420,12 @@ test('mounted layouts skip loader() on SPA navigation by default, support refres
   assert.equal(actionRes.status, 200);
   assert.equal(loaderCalls, 5);
 });
+
+test('Hono v5 wrapped Response thrown from route middleware is unwrapped and returned', async () => {
+  const app = resource([async () => {
+    throw new Response(null, { status: 302, headers: { Location: '/login' } });
+  }], { loader: () => ({ ok: true }) });
+  const response = await app.request('/');
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get('Location'), '/login');
+});

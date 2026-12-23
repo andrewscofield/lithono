@@ -104,6 +104,26 @@ export interface RevalidatePayload {
   session?: unknown;
   actions?: LithonoData['actions'];
   mcp?: LithonoData['mcp'];
+  buildId?: string;
+}
+
+const routeCacheInvalidators = new Set<() => void>();
+
+export function onRouteCacheInvalidate(listener: () => void): () => void {
+  routeCacheInvalidators.add(listener);
+  return () => {
+    routeCacheInvalidators.delete(listener);
+  };
+}
+
+function notifyRouteCacheInvalidate(): void {
+  for (const listener of routeCacheInvalidators) {
+    try {
+      listener();
+    } catch {
+      // Ignore cache listener errors.
+    }
+  }
 }
 
 let generation = 0;
@@ -133,13 +153,24 @@ export function bindStateActions(descriptors: Record<string, ActionDescriptor>, 
         const request = beginStateRequest();
         const scoped = bindActions(descriptors, path, (json) => unwrapActionResult(json, request), failure);
         const options = args[1] as RequestInit | undefined;
-        const refreshes = descriptors[name].method !== 'GET'
+        const isMutating = descriptors[name].method !== 'GET';
+        const refreshes = isMutating
           && new Headers(options?.headers).get('X-Lithono-Revalidate') !== '0';
-        if (!refreshes) return Reflect.apply(scoped[name], thisArg, args);
+        if (!refreshes) {
+          const result = Reflect.apply(scoped[name], thisArg, args);
+          if (!isMutating) return result;
+          return Promise.resolve(result).then((value) => {
+            notifyRouteCacheInvalidate();
+            return value;
+          });
+        }
         activeMutations++;
         return (async () => {
-          try { return await Reflect.apply(scoped[name], thisArg, args); }
-          finally {
+          try {
+            const value = await Reflect.apply(scoped[name], thisArg, args);
+            notifyRouteCacheInvalidate();
+            return value;
+          } finally {
             activeMutations--;
             // Latest-started ordering alone cannot account for a mutation that
             // commits after a newer snapshot was loaded. Reconcile the current

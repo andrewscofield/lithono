@@ -136,6 +136,8 @@ export interface PageModule<
   /** Experimental/unsupported: true is rejected at startup. Use Node SSR. */
   prerender?: boolean;
   hydrate?: boolean;
+  /** Set `false` to opt this route out of the client Back/Forward DOM snapshot cache (`historyCache`). */
+  cache?: boolean;
   mcp?: WebMcpPageConfig;
 }
 
@@ -188,6 +190,9 @@ export interface LithonoData {
   hydrate: boolean;
   mcp?: WebMcpPageConfig;
   viewTransitions?: ViewTransitionsConfig;
+  historyCache?: HistoryCacheConfig;
+  routeCache?: boolean;
+  buildId?: string;
   user?: { id: string; email: string; name: string } | null;
   session?: unknown;
 }
@@ -216,6 +221,17 @@ export interface ViewTransitionsOptions {
 }
 
 export type ViewTransitionsConfig = boolean | ViewTransitionsOptions;
+
+export interface HistoryCacheOptions {
+  /** Enable in-memory Back/Forward DOM snapshot cache (default: true). */
+  enabled?: boolean;
+  /** Maximum number of detached route snapshots kept in memory (default: 5). */
+  maxEntries?: number;
+  /** Maximum age in ms before a cached snapshot is treated as stale (default: 300_000 = 5 minutes). */
+  maxAgeMs?: number;
+}
+
+export type HistoryCacheConfig = boolean | HistoryCacheOptions;
 
 export interface LithonoPlugin {
   name: string;

@@ -15,6 +15,8 @@ export type {
   ErrorModule,
   FieldConstraints,
   FieldInputType,
+  HistoryCacheConfig,
+  HistoryCacheOptions,
   HttpMethod,
   InferActionClient,
   InferActionInput,

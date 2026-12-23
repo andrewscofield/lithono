@@ -1,8 +1,9 @@
-import { existsSync, globSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, globSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { resolve, relative } from 'node:path';
+import { resolve, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import devServer, { defaultOptions } from '@hono/vite-dev-server';
+import { getRequestListener } from '@hono/node-server';
 import {
   buildCloudflareProxyOptions,
   type CloudflareDevProxyOptions,
@@ -640,7 +641,9 @@ export function lithono(options?: LithonoConfig): Plugin {
         if (environment === 'client') throw new Error('Lithono: production assets are server-only');
         if (this.environment?.config.command !== 'build') return null;
         const manifestFile = resolve(root, 'dist/client/.vite/manifest.json');
-        const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+        const manifestRaw = readFileSync(manifestFile, 'utf8');
+        const manifest = JSON.parse(manifestRaw);
+        const buildId = createHash('sha256').update(manifestRaw).digest('hex').slice(0, 12);
         const styles: Record<string, { href: string; text: string }> = {};
         for (const [key, chunk] of Object.entries(manifest) as [string, { file: string; css?: string[] }][]) {
           for (const file of [chunk.file, ...(chunk.css ?? [])].filter((file) => file.endsWith('.css'))) {
@@ -649,7 +652,7 @@ export function lithono(options?: LithonoConfig): Plugin {
             if (key.endsWith('.css')) styles[`/${key}`] = value;
           }
         }
-        return `export const productionDocument = ${JSON.stringify({ envelope: loadAppHtml(root), inline: elementConfig.inline ?? 'styles', ...(elementConfig.viewTransitions !== undefined ? { viewTransitions: elementConfig.viewTransitions } : {}), manifest, styles })};`;
+        return `export const productionDocument = ${JSON.stringify({ envelope: loadAppHtml(root), inline: elementConfig.inline ?? 'styles', buildId, ...(elementConfig.viewTransitions !== undefined ? { viewTransitions: elementConfig.viewTransitions } : {}), ...(elementConfig.historyCache !== undefined ? { historyCache: elementConfig.historyCache } : {}), manifest, styles })};`;
       }
       if (environment === 'client') assertClientBoundary(id);
       if (/[?&](raw|url)(?:&|$)/.test(id)) return null;
@@ -1004,6 +1007,139 @@ function createCloudflareDevAdapter(
   };
 }
 
+const DEV_SERVER_EXCLUDE: RegExp[] = [
+  /.*\.css$/,
+  /.*\.ts$/,
+  /.*\.tsx$/,
+  /^\/@.+$/,
+  /\?t=\d+$/,
+  /^\/favicon\.ico$/,
+  /^\/static\/.+/,
+  /^\/node_modules\/.*/,
+  /^\/\.vite\/.*/,
+  /.*\.svelte$/,
+  /.*\.vue$/,
+  /.*\.js$/,
+  /.*\.jsx$/,
+  /.*\.mjs$/,
+  // A Markdown URL can be an application resource (e.g. docs for agents),
+  // not necessarily a Vite source module. Keep source requests excluded.
+  /^\/(src|content)\/.*\.mdx?$/,
+  /.*\.(s?css|less)($|\?)/,
+  /.*\.(svg|png|webp|gif|woff2?)($|\?)/,
+  /^\/(public|assets|static)\/.+/,
+];
+
+interface DevServerAdapterResult {
+  env?: Record<string, unknown>;
+  executionContext?: unknown;
+  onServerClose?: () => Promise<void>;
+}
+
+function createLithonoDevServerPlugin(options: {
+  entry: string;
+  root: string;
+  adapter?: () => Promise<DevServerAdapterResult>;
+  exclude: RegExp[];
+}): Plugin {
+  let publicDir = '';
+
+  const parsePathname = (url: string): string | undefined => {
+    try {
+      return new URL(url, 'http://localhost').pathname;
+    } catch {
+      return undefined;
+    }
+  };
+
+  return {
+    name: 'lithono-dev-server',
+    config: () => ({
+      server: { watch: { ignored: [/\.wrangler/, /\.mf/] } },
+    }),
+    configResolved(config) {
+      publicDir = config.publicDir;
+    },
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const url = req.url;
+        const pathname = url ? parsePathname(url) : undefined;
+        if (publicDir && pathname) {
+          const decoded = pathname.replace(/^\/+/, '');
+          const candidate = resolve(publicDir, decoded);
+          if (candidate.startsWith(publicDir + sep)) {
+            try {
+              if (statSync(candidate).isFile()) return next();
+            } catch {
+              // ignore missing public files
+            }
+          }
+        }
+        if (
+          url &&
+          options.exclude.some((pattern) => pattern.test(url) || (pathname !== undefined && pattern.test(pathname)))
+        ) {
+          return next();
+        }
+        let app: { fetch?: (req: Request, env?: unknown, ctx?: unknown) => Promise<Response> | Response } | undefined;
+        try {
+          const mod = (await server.ssrLoadModule(options.entry)) as { default?: typeof app };
+          app = mod.default;
+        } catch (error) {
+          if (error instanceof Error) server.ssrFixStacktrace(error);
+          return next(error);
+        }
+        if (!app || typeof app.fetch !== 'function') {
+          return next(new Error(`Failed to find a default export with fetch() from ${options.entry}`));
+        }
+        const fetchApp = app.fetch.bind(app);
+        getRequestListener(
+          async (request) => {
+            const adapterResult = await options.adapter?.();
+            const env = {
+              incoming: req,
+              outgoing: res,
+              vite: server,
+              ...(adapterResult?.env ?? {}),
+            };
+            const executionContext = adapterResult?.executionContext ?? {
+              waitUntil: async (promise: Promise<unknown>) => promise,
+              passThroughOnException: () => {
+                throw new Error('passThroughOnException is not supported');
+              },
+            };
+            const response = await fetchApp(request, env, executionContext);
+            if (!(response instanceof Response)) throw response;
+            return response;
+          },
+          {
+            overrideGlobalObjects: false,
+            errorHandler: (error) => {
+              if (error instanceof Error) {
+                server.ssrFixStacktrace(error);
+                next(error);
+              } else {
+                next(new Error(typeof error === 'string' ? `The response is not an instance of "Response", but: ${error}` : `Unknown error: ${String(error)}`));
+              }
+            },
+          }
+        )(req, res);
+      });
+      server.httpServer?.on('close', async () => {
+        const adapterResult = await options.adapter?.();
+        await adapterResult?.onServerClose?.();
+      });
+    },
+    handleHotUpdate({ server, file, modules }) {
+      if (isAppSourceFile(file, options.root)) return [];
+      if (modules.some((mod) => mod.ssrModule)) {
+        server.hot.send({ type: 'full-reload' });
+        return [];
+      }
+    },
+  };
+}
+
 /**
  * Assembles the full Vite configuration for a Lithono project,
  * automatically loading and merging settings from lithono.config.{ts,js}.
@@ -1065,26 +1201,11 @@ export function lithonoViteConfig(
       plugins: [
         lithono(lithonoConfig),
         ...(lithonoConfig.adapter?.vitePlugins ?? []),
-        devServer({
+        createLithonoDevServerPlugin({
           entry: devEntry,
+          root,
           ...(cloudflareDevAdapter ? { adapter: cloudflareDevAdapter } : {}),
-          injectClientScript: false,
-          handleHotUpdate({ server, file, modules }) {
-            if (isAppSourceFile(file, root)) return [];
-            if (modules.some((mod) => mod.ssrModule)) {
-              server.hot.send({ type: 'full-reload' });
-              return [];
-            }
-          },
-          exclude: [
-            // A Markdown URL can be an application resource (e.g. docs for agents),
-            // not necessarily a Vite source module. Keep source requests excluded.
-            ...defaultOptions.exclude.filter(pattern => String(pattern) !== String(/.*\.mdx?$/)),
-            /^\/(src|content)\/.*\.mdx?$/,
-            /.*\.(s?css|less)($|\?)/,
-            /.*\.(svg|png|webp|gif|woff2?)($|\?)/,
-            /^\/(public|assets|static)\/.+/,
-          ],
+          exclude: DEV_SERVER_EXCLUDE,
         }),
       ],
       environments: {

@@ -1,5 +1,14 @@
-import type { LithonoData, ViewTransitionsConfig } from '../types.ts';
-import { applyRevalidate, beginStateRequest, getLithonoData, isStateRequestCurrent, setLithonoData, readRefresh, stateSignal } from './data.ts';
+import type { HistoryCacheConfig, LithonoData, ViewTransitionsConfig } from '../types.ts';
+import {
+  applyRevalidate,
+  beginStateRequest,
+  getLithonoData,
+  isStateRequestCurrent,
+  onRouteCacheInvalidate,
+  readRefresh,
+  setLithonoData,
+  stateSignal,
+} from './data.ts';
 
 import { streamMediaType } from '../streaming.ts';
 import { appendRegion, readFrames, isStreamResponse } from './regions.ts';
@@ -30,12 +39,19 @@ export interface LithonoTransitionEventDetail {
   skipped?: boolean;
 }
 
+export interface LithonoBuildMismatchEventDetail {
+  from: string;
+  to: string;
+  url: string;
+}
+
 declare global {
   interface DocumentEventMap {
     'lithono:before-swap': CustomEvent<LithonoTransitionEventDetail>;
     'lithono:after-swap': CustomEvent<LithonoTransitionEventDetail>;
     'lithono:transition-ready': CustomEvent<LithonoTransitionEventDetail>;
     'lithono:transition-finished': CustomEvent<LithonoTransitionEventDetail>;
+    'lithono:build-mismatch': CustomEvent<LithonoBuildMismatchEventDetail>;
   }
 }
 
@@ -51,8 +67,38 @@ type ViewTransitionDocument = Document & {
   ) => ViewTransition;
 };
 
+interface SavedScrollPosition {
+  window: [number, number];
+  container: [number, number] | null;
+}
+
+interface RouteCacheEntry {
+  href: string;
+  outlet: Element;
+  ancestorLayoutIds: string[];
+  data: LithonoData;
+  title: string;
+  description: string | null;
+  authKey: string;
+  buildId?: string;
+  scroll: SavedScrollPosition;
+  savedAt: number;
+}
+
+const DEFAULT_HISTORY_CACHE_MAX_ENTRIES = 5;
+const DEFAULT_HISTORY_CACHE_MAX_AGE_MS = 5 * 60 * 1000;
+
 let navigateRoute: ((href: string, options?: NavigateOptions) => Promise<void>) | undefined;
-export function isRouterActive(): boolean { return navigateRoute !== undefined; }
+let clearCacheHandler: ((predicate?: (href: string) => boolean) => void) | undefined;
+
+export function isRouterActive(): boolean {
+  return navigateRoute !== undefined;
+}
+
+/** Clear cached Back/Forward route snapshots (all entries, or entries matching `predicate`). */
+export function clearRouteCache(predicate?: (href: string) => boolean): void {
+  clearCacheHandler?.(predicate);
+}
 
 /** Same-origin route transitions share the shell; external destinations use the browser. */
 export async function navigate(href: string, options: NavigateOptions = {}): Promise<void> {
@@ -73,6 +119,53 @@ function computeAuthKey(user: LithonoData['user'] | null | undefined, session: u
   const sessionId = typeof sessionObj?.id === 'string' ? sessionObj.id : '';
   const impersonatedBy = typeof sessionObj?.impersonatedBy === 'string' ? sessionObj.impersonatedBy : '';
   return `${userId}:${sessionId}:${impersonatedBy}`;
+}
+
+function getScrollContainer(): HTMLElement | null {
+  return (
+    document.querySelector<HTMLElement>('[data-lithono-scroll]') ??
+    document.getElementById('main-content')
+  );
+}
+
+function captureScrollPosition(): SavedScrollPosition {
+  const container = getScrollContainer();
+  return {
+    window: [window.scrollX, window.scrollY],
+    container: container ? [container.scrollLeft, container.scrollTop] : null,
+  };
+}
+
+function restoreScrollPosition(position: SavedScrollPosition): void {
+  window.scrollTo(position.window[0], position.window[1]);
+  if (position.container) {
+    const container = getScrollContainer();
+    container?.scrollTo(position.container[0], position.container[1]);
+  }
+}
+
+function resolveHistoryCacheConfig(config: HistoryCacheConfig | undefined): {
+  enabled: boolean;
+  maxEntries: number;
+  maxAgeMs: number;
+} {
+  const enabled =
+    config === true || (typeof config === 'object' && config !== null && config.enabled !== false);
+  const maxEntries =
+    typeof config === 'object' &&
+    config !== null &&
+    typeof config.maxEntries === 'number' &&
+    config.maxEntries > 0
+      ? Math.floor(config.maxEntries)
+      : DEFAULT_HISTORY_CACHE_MAX_ENTRIES;
+  const maxAgeMs =
+    typeof config === 'object' &&
+    config !== null &&
+    typeof config.maxAgeMs === 'number' &&
+    config.maxAgeMs > 0
+      ? config.maxAgeMs
+      : DEFAULT_HISTORY_CACHE_MAX_AGE_MS;
+  return { enabled, maxEntries, maxAgeMs };
 }
 
 function parseTransitionAttr(el: Element | null | undefined): ViewTransitionOption | undefined {
@@ -178,26 +271,92 @@ function currentNavigationIndex(): number | undefined {
   return typeof index === 'number' ? index : undefined;
 }
 
+function setDocumentDescription(content: string | null): void {
+  document.head.querySelector('meta[name="description"]')?.remove();
+  if (content !== null) {
+    const meta = document.createElement('meta');
+    meta.name = 'description';
+    meta.content = content;
+    document.head.append(meta);
+  }
+}
+
 export function startRouter(enhance: () => void): void {
   let pending: AbortController | undefined;
   let activeTransition: ViewTransition | undefined;
   let generation = 0;
-  const scrollPositions = new Map<string, [number, number]>();
+  let streamingHref: string | null = null;
+  const scrollPositions = new Map<string, SavedScrollPosition>();
+  const routeCache = new Map<string, RouteCacheEntry>();
   let committedHref = location.href;
   let lastNavIndex = currentNavigationIndex();
   history.scrollRestoration = 'manual';
   const announce = () => window.dispatchEvent(new Event('lithono:url-change'));
+  window.addEventListener('lithono:url-change', () => {
+    committedHref = location.href;
+  });
+
+  const clearCache = (predicate?: (href: string) => boolean) => {
+    if (!predicate) {
+      routeCache.clear();
+      return;
+    }
+    for (const key of [...routeCache.keys()]) {
+      if (predicate(key)) routeCache.delete(key);
+    }
+  };
+
+  clearCacheHandler = clearCache;
+  onRouteCacheInvalidate(() => clearCache());
+
+  const saveRouteSnapshot = (
+    outlet: Element,
+    ancestorLayoutIds: string[],
+    prevData: LithonoData,
+    prevHref: string,
+    scroll: SavedScrollPosition
+  ) => {
+    const cacheCfg = resolveHistoryCacheConfig(prevData.historyCache);
+    if (!cacheCfg.enabled || prevData.routeCache === false) return;
+    if (
+      streamingHref === prevHref ||
+      document.querySelector('[data-lithono-region][data-stream-status="loading"]') ||
+      outlet.hasAttribute('defer-hydration') ||
+      outlet.querySelector('[defer-hydration]')
+    ) {
+      return;
+    }
+    const description =
+      document.head.querySelector('meta[name="description"]')?.getAttribute('content') ?? null;
+    routeCache.delete(prevHref);
+    routeCache.set(prevHref, {
+      href: prevHref,
+      outlet,
+      ancestorLayoutIds,
+      data: structuredClone(prevData),
+      title: document.title,
+      description,
+      authKey: computeAuthKey(prevData.user, prevData.session),
+      buildId: prevData.buildId,
+      scroll,
+      savedAt: Date.now(),
+    });
+    while (routeCache.size > cacheCfg.maxEntries) {
+      const oldestKey = routeCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      routeCache.delete(oldestKey);
+    }
+  };
 
   navigateRoute = async (href, options = {}) => {
-    scrollPositions.set(committedHref, [window.scrollX, window.scrollY]);
-    const savedWindowScroll: [number, number] = [window.scrollX, window.scrollY];
-    const mainEl = document.getElementById('main-content');
-    const savedMainScroll = mainEl ? ([mainEl.scrollLeft, mainEl.scrollTop] as const) : null;
+    const savedScroll = captureScrollPosition();
+    scrollPositions.set(committedHref, savedScroll);
     pending?.abort();
     const controller = new AbortController();
     pending = controller;
     const request = ++generation;
     const previous = getLithonoData();
+    const previousAuthKey = computeAuthKey(previous.user, previous.session);
     const fromHref = committedHref;
     const url = new URL(href);
     const samePage = !options.forceSwap && url.pathname === previous.path && previous.hydrate;
@@ -222,11 +381,7 @@ export function startRouter(enhance: () => void): void {
       if (options.preserveScroll) {
         const restore = () => {
           if (request !== generation) return;
-          window.scrollTo(...savedWindowScroll);
-          const nextMain = document.getElementById('main-content');
-          if (nextMain && savedMainScroll) {
-            nextMain.scrollTo(savedMainScroll[0], savedMainScroll[1]);
-          }
+          restoreScrollPosition(savedScroll);
         };
         if (deferRestore) requestAnimationFrame(restore);
         else restore();
@@ -234,7 +389,7 @@ export function startRouter(enhance: () => void): void {
         const position = scrollPositions.get(location.href);
         if (position) {
           const restore = () => {
-            if (request === generation) window.scrollTo(...position);
+            if (request === generation) restoreScrollPosition(position);
           };
           if (deferRestore) requestAnimationFrame(restore);
           else restore();
@@ -251,8 +406,12 @@ export function startRouter(enhance: () => void): void {
         }
         const target = hashId ? document.getElementById(hashId) : document.getElementById('main-content');
         target?.focus({ preventScroll: true });
-        if (destinationHash) target?.scrollIntoView();
-        else window.scrollTo(0, 0);
+        if (destinationHash) {
+          target?.scrollIntoView();
+        } else {
+          window.scrollTo(0, 0);
+          getScrollContainer()?.scrollTo(0, 0);
+        }
       }
     };
 
@@ -322,8 +481,14 @@ export function startRouter(enhance: () => void): void {
         delete document.documentElement.dataset.lithonoTransition;
       }
 
+      let releaseFinished!: () => void;
+      const afterNavigation = new Promise<void>((resolve) => {
+        releaseFinished = resolve;
+      });
+
       const readySettled = Promise.resolve(transition.ready).then(
-        () => {
+        async () => {
+          await afterNavigation;
           document.dispatchEvent(
             new CustomEvent<LithonoTransitionEventDetail>('lithono:transition-ready', {
               detail: { ...transitionDetail, transition, skipped: false },
@@ -338,11 +503,6 @@ export function startRouter(enhance: () => void): void {
         () => false,
         () => true
       );
-
-      let releaseFinished!: () => void;
-      const afterNavigation = new Promise<void>((resolve) => {
-        releaseFinished = resolve;
-      });
 
       void Promise.all([readySettled, finishedSettled, afterNavigation]).then(([readySkipped, finishedFailed]) => {
         if (activeTransition === transition) {
@@ -366,6 +526,61 @@ export function startRouter(enhance: () => void): void {
     };
 
     try {
+      // Fast path: restore detached live route snapshot on Back/Forward (`popstate`).
+      const cacheCfg = resolveHistoryCacheConfig(previous.historyCache);
+      if (options.popstate && !options.forceSwap && !samePage && cacheCfg.enabled) {
+        const cached = routeCache.get(url.href);
+        if (cached) {
+          const isFresh = Date.now() - cached.savedAt <= cacheCfg.maxAgeMs;
+          const sameAuth = cached.authKey === previousAuthKey;
+          const sameBuild = cached.buildId === previous.buildId;
+          const currentLayouts = [...document.querySelectorAll('[data-lithono-layout-id]')];
+          const layoutsMatch =
+            currentLayouts.length >= cached.ancestorLayoutIds.length &&
+            cached.ancestorLayoutIds.every(
+              (id, idx) => currentLayouts[idx]?.getAttribute('data-lithono-layout-id') === id
+            );
+          const currentOutlet =
+            currentLayouts[cached.ancestorLayoutIds.length] ??
+            document.querySelector(previous.pageTag);
+
+          if (isFresh && sameAuth && sameBuild && layoutsMatch && currentOutlet) {
+            routeCache.delete(url.href);
+            // Save departing route too so pressing Forward is equally instant.
+            saveRouteSnapshot(
+              currentOutlet,
+              cached.ancestorLayoutIds,
+              previous,
+              fromHref,
+              savedScroll
+            );
+            const finalizeTransition = await executeSwap(
+              url.href,
+              cached.data.viewTransitions ?? previous.viewTransitions,
+              async () => {
+                setLithonoData(cached.data, stateRequest);
+                currentOutlet.replaceWith(cached.outlet);
+                document.title = cached.title;
+                setDocumentDescription(cached.description);
+                restoreScrollPosition(cached.scroll);
+              }
+            );
+            announce();
+            committedHref = location.href;
+            lastNavIndex = currentNavigationIndex();
+            document.getElementById('lithono-navigation-error')?.remove();
+            document.dispatchEvent(
+              new CustomEvent('lithono:navigation', {
+                detail: { url: location.href, restoredFromCache: true },
+              })
+            );
+            finalizeTransition();
+            return;
+          }
+          routeCache.delete(url.href);
+        }
+      }
+
       const mountedLayouts = samePage
         ? []
         : [...document.querySelectorAll('[data-lithono-layout-id]')]
@@ -381,7 +596,7 @@ export function startRouter(enhance: () => void): void {
                 ? {
                     'X-Lithono-Mounted-Layouts': mountedLayouts.join(','),
                     'X-Lithono-From': previous.path,
-                    'X-Lithono-Auth-Key': computeAuthKey(previous.user, previous.session),
+                    'X-Lithono-Auth-Key': previousAuthKey,
                   }
                 : {}),
             },
@@ -424,6 +639,27 @@ export function startRouter(enhance: () => void): void {
         const script = next.getElementById('__LITHONO_DATA__');
         if (!script?.textContent) throw new Error('Destination is not a Lithono document');
         const data = JSON.parse(script.textContent) as LithonoData;
+        const destination = new URL(response.url);
+        destination.hash = url.hash;
+
+        // Deploy mismatch: seamlessly fall back to a full browser navigation so the running
+        // PWA/tab upgrades to the new client bundle instead of hitting stale-chunk 404s.
+        if (data.buildId && previous.buildId && data.buildId !== previous.buildId) {
+          clearCache();
+          document.dispatchEvent(
+            new CustomEvent<LithonoBuildMismatchEventDetail>('lithono:build-mismatch', {
+              detail: { from: previous.buildId, to: data.buildId, url: destination.href },
+            })
+          );
+          window.location[options.replace ? 'replace' : 'assign'](destination.href);
+          return;
+        }
+
+        const nextAuthKey = computeAuthKey(data.user, data.session);
+        if (nextAuthKey !== previousAuthKey) {
+          clearCache();
+        }
+
         if (Array.isArray(data.layouts)) {
           data.layouts = data.layouts.map((entry) => {
             if (!entry.retained) return entry;
@@ -461,11 +697,18 @@ export function startRouter(enhance: () => void): void {
         const newOutlet = nextLayouts[common] ?? next.querySelector(data.pageTag);
         if (!oldOutlet || !newOutlet) throw new Error('Missing route outlet');
         if (request !== generation || !isStateRequestCurrent(stateRequest)) return;
-        const destination = new URL(response.url);
-        destination.hash = url.hash;
         data.url = destination.href;
         data.path = destination.pathname;
         streamId = data.streamId;
+
+        const ancestorLayoutIds = currentLayouts
+          .slice(0, common)
+          .map((el) => el.getAttribute('data-lithono-layout-id'))
+          .filter((id): id is string => Boolean(id));
+
+        if (!options.forceSwap && nextAuthKey === previousAuthKey) {
+          saveRouteSnapshot(oldOutlet, ancestorLayoutIds, previous, fromHref, savedScroll);
+        }
 
         let ranScrollInTransition = false;
         finalizeTransition = await executeSwap(
@@ -492,8 +735,7 @@ export function startRouter(enhance: () => void): void {
             oldOutlet.replaceWith(...container.childNodes);
             document.title = next.title;
             const description = next.head.querySelector('meta[name="description"]');
-            document.head.querySelector('meta[name="description"]')?.remove();
-            if (description) document.head.append(document.importNode(description, true));
+            setDocumentDescription(description?.getAttribute('content') ?? null);
             enhance();
             applyRevalidate(data, stateRequest);
             if (usingViewTransition) {
@@ -515,10 +757,16 @@ export function startRouter(enhance: () => void): void {
       document.dispatchEvent(new CustomEvent('lithono:navigation', { detail: { url: location.href } }));
       finalizeTransition();
       if (updates && streamId) {
+        const activeStreamHref = committedHref;
+        streamingHref = activeStreamHref;
         document.documentElement.removeAttribute('data-lithono-navigating');
-        for await (const frame of updates) {
-          if (!isStateRequestCurrent(stateRequest)) break;
-          if ('region' in frame) appendRegion(streamId, frame);
+        try {
+          for await (const frame of updates) {
+            if (!isStateRequestCurrent(stateRequest)) break;
+            if ('region' in frame) appendRegion(streamId, frame);
+          }
+        } finally {
+          if (streamingHref === activeStreamHref) streamingHref = null;
         }
       }
     } catch (error) {

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { APIError } from 'better-auth';
 import type { Context } from 'hono';
 import { Hono } from 'hono';
-import { build, createServer } from 'vite';
+import { build, createBuilder, createServer } from 'vite';
 import {
   buildCloudflareProxyOptions,
   cloudflare,
@@ -402,5 +403,113 @@ test('lithonoViteConfig allows parent monorepo workspace root in server.fs.allow
   } finally {
     process.chdir(prevCwd);
     rmSync(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
+test('cloudflare adapter bundles createLithonoApp + Lit SSR with zero static node:* or node-server imports', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'lithono-cf-ssr-e2e-'));
+  const prevCwd = process.cwd();
+  const prevNodeEnv = process.env.NODE_ENV;
+
+  try {
+    process.env.NODE_ENV = 'production';
+    mkdirSync(join(root, 'src/pages'), { recursive: true });
+    mkdirSync(join(root, 'src/components/cf-greeting'), { recursive: true });
+    symlinkSync(resolve(prevCwd, 'node_modules'), join(root, 'node_modules'));
+
+    writeFileSync(
+      join(root, 'package.json'),
+      JSON.stringify({ name: 'cf-ssr-e2e', type: 'module' })
+    );
+    const configImportPath = resolve(prevCwd, 'src/framework/config.ts').replaceAll('\\', '/');
+    const serverImportPath = resolve(prevCwd, 'src/framework/server/index.ts').replaceAll('\\', '/');
+    const clientImportPath = resolve(prevCwd, 'src/framework/client/index.ts').replaceAll('\\', '/');
+    const rootImportPath = resolve(prevCwd, 'src/framework/index.ts').replaceAll('\\', '/');
+
+    writeFileSync(
+      join(root, 'lithono.config.ts'),
+      `import { cloudflare, defineConfig } from ${JSON.stringify(configImportPath)};
+export default defineConfig({
+  adapter: cloudflare({ name: 'cf-ssr-e2e', wranglerConfig: true, devProxy: false }),
+  inline: 'styles',
+  vite: {
+    resolve: {
+      alias: {
+        'lithono/server': ${JSON.stringify(serverImportPath)},
+        'lithono/client': ${JSON.stringify(clientImportPath)},
+        'lithono/config': ${JSON.stringify(configImportPath)},
+        lithono: ${JSON.stringify(rootImportPath)},
+      },
+    },
+  },
+});
+`
+    );
+    writeFileSync(
+      join(root, 'src/index.ts'),
+      `import { createLithonoApp } from 'lithono/server';
+export default createLithonoApp({ inline: 'styles' });
+`
+    );
+    writeFileSync(
+      join(root, 'src/pages/page.ts'),
+      `export function loader() {
+  return { heading: 'Edge SSR Ready' };
+}
+`
+    );
+    writeFileSync(
+      join(root, 'src/pages/page.html'),
+      `<main><h1>\${this.data.heading}</h1><cf-greeting label="Workers OK"></cf-greeting></main>\n`
+    );
+    writeFileSync(
+      join(root, 'src/components/cf-greeting/cf-greeting.ts'),
+      `import { LithonoElement } from 'lithono/client';
+export default class CfGreeting extends LithonoElement {
+  static properties = { label: { type: String } };
+  label = '';
+}
+`
+    );
+    writeFileSync(
+      join(root, 'src/components/cf-greeting/cf-greeting.html'),
+      `<span>\${this.label}</span>\n`
+    );
+
+    process.chdir(root);
+    const configFn = lithonoViteConfig();
+    const resolvedConfig = await configFn({ command: 'build', mode: 'production' });
+    const builder = await createBuilder({
+      ...resolvedConfig,
+      mode: 'production',
+      configFile: false,
+      logLevel: 'silent',
+    });
+    await builder.buildApp();
+
+    const wrangler = JSON.parse(readFileSync(join(root, 'dist/wrangler.json'), 'utf8'));
+    assert.equal(wrangler.name, 'cf-ssr-e2e');
+    assert.equal(wrangler.main, './server/index.js');
+    assert.ok(Array.isArray(wrangler.compatibility_flags) && wrangler.compatibility_flags.includes('nodejs_als'));
+    assert.equal(wrangler.assets?.directory, './client');
+
+    const emitted = readFileSync(join(root, 'dist/server/index.js'), 'utf8');
+    assert.doesNotMatch(emitted, /\bfrom\s+['"]node:/);
+    assert.doesNotMatch(emitted, /@hono\/node-server/);
+
+    const worker = (await import(pathToFileURL(join(root, 'dist/server/index.js')).href)) as {
+      default: { fetch: (req: Request) => Promise<Response> };
+    };
+    const response = await worker.default.fetch(new Request('http://edge.test/'));
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, /Edge SSR Ready/);
+    assert.match(html, /<cf-greeting/);
+    assert.match(html, /Workers OK/);
+  } finally {
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+    process.chdir(prevCwd);
+    rmSync(root, { recursive: true, force: true });
   }
 });

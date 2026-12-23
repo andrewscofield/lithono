@@ -42,6 +42,7 @@ export type GraphModule = Record<string, unknown> & {
   meta?: PageModule['meta'];
   prerender?: boolean;
   hydrate?: boolean;
+  cache?: boolean;
   mcp?: WebMcpPageConfig;
   tagName?: string;
   lithonoStyles?: string[];
@@ -145,6 +146,7 @@ function asPage(mod: GraphModule | undefined): PageModule<unknown, Record<string
     meta: mod.meta as PageModule['meta'],
     prerender: mod.prerender,
     hydrate: mod.hydrate,
+    cache: mod.cache,
     mcp: mod.mcp,
   };
 }

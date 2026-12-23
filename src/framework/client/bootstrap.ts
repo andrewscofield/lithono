@@ -18,6 +18,7 @@ function boot() {
     const existing = waiting.get(el);
     if (existing) return existing;
     const pending = (async () => {
+      if (!el.isConnected) return;
       const data = getLithonoData();
       const scheduled = new Set(data.hydrationTags ?? [...(data.hydrate ? [data.pageTag] : []), ...data.layoutTags]);
       // A child's non-attribute properties are supplied by its owning template.
@@ -31,18 +32,22 @@ function boot() {
         }
         parent = parent.parentElement;
       }
+      if (!el.isConnected) return;
       await customElements.whenDefined(el.localName);
-      if (el.localName === data.pageTag || el.hasAttribute('data-lithono-layout-id')) {
+      if (!el.isConnected) return;
+      const currentData = getLithonoData();
+      if (el.localName === currentData.pageTag || el.hasAttribute('data-lithono-layout-id')) {
         (el as BootHost).applyBootData?.();
       }
       el.removeAttribute('defer-hydration');
       await (el as BootHost).updateComplete;
-      if (el.shadowRoot) release(el.shadowRoot);
+      if (el.isConnected && el.shadowRoot) release(el.shadowRoot);
     })();
     waiting.set(el, pending);
     return pending;
   }
   function releaseElement(el: Element) {
+    if (!el.isConnected) return;
     if (el.shadowRoot) release(el.shadowRoot);
     if (!el.hasAttribute('defer-hydration') || waiting.has(el)) return;
     void releaseHost(el).catch(error => console.error(`Lithono: failed to hydrate ${el.localName}`, error));

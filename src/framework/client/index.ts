@@ -52,8 +52,9 @@ export type { LithonoFormAgentResponse, LithonoFormErrorDetail, LithonoFormState
 export { revalidateUrlState } from './data.ts';
 export { UrlController } from './controllers.ts';
 export { attachUiDeclarativeBridge } from './ui-bridge.ts';
-export { navigate } from './router.ts';
+export { clearRouteCache, navigate } from './router.ts';
 export type {
+  LithonoBuildMismatchEventDetail,
   LithonoTransitionEventDetail,
   NavigateOptions,
   ViewTransitionOption,

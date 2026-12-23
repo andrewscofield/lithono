@@ -28,6 +28,341 @@
           "description": "Item property used as the repeat key."
         }
       ]
+    },
+    {
+      "name": "dashboard-chart",
+      "description": "Ordinary Lit, default shadow root; loader data only, no URL or subscriptions.",
+      "attributes": [],
+      "references": [
+        {
+          "name": "DashboardChart",
+          "url": "./src/components/dashboard-chart/dashboard-chart.ts"
+        }
+      ]
+    },
+    {
+      "name": "dashboard-counter",
+      "description": "",
+      "attributes": [],
+      "references": [
+        {
+          "name": "DashboardCounter",
+          "url": "./src/components/dashboard-counter/dashboard-counter.ts"
+        }
+      ]
+    },
+    {
+      "name": "dashboard-notes",
+      "description": "",
+      "attributes": [],
+      "references": [
+        {
+          "name": "DashboardNotes",
+          "url": "./src/components/dashboard-notes/dashboard-notes.ts"
+        }
+      ]
+    },
+    {
+      "name": "dashboard-status",
+      "description": "",
+      "attributes": [],
+      "references": [
+        {
+          "name": "DashboardStatus",
+          "url": "./src/components/dashboard-status/dashboard-status.ts"
+        }
+      ]
+    },
+    {
+      "name": "dashboard-view",
+      "description": "",
+      "attributes": [],
+      "references": [
+        {
+          "name": "DashboardView",
+          "url": "./src/components/dashboard-view/dashboard-view.ts"
+        }
+      ]
+    },
+    {
+      "name": "directory-counter",
+      "description": "",
+      "attributes": [],
+      "references": [
+        {
+          "name": "DirectoryCounter",
+          "url": "./src/components/directory-counter/directory-counter.ts"
+        }
+      ]
+    },
+    {
+      "name": "docs-code",
+      "description": "Enhance server-owned markup; copying never re-renders the code or its whitespace.",
+      "attributes": [],
+      "references": [
+        {
+          "name": "DocsCode",
+          "url": "./src/components/docs-code/docs-code.client.ts"
+        }
+      ]
+    },
+    {
+      "name": "docs-shell",
+      "description": "",
+      "attributes": [],
+      "references": [
+        {
+          "name": "DocsShell",
+          "url": "./src/components/docs-shell/docs-shell.client.ts"
+        }
+      ]
+    },
+    {
+      "name": "inventory-editor",
+      "description": "",
+      "attributes": [
+        {
+          "name": "destination",
+          "description": "Type: `string`"
+        }
+      ],
+      "references": [
+        {
+          "name": "InventoryEditor",
+          "url": "./src/components/inventory-editor/inventory-editor.ts"
+        }
+      ]
+    },
+    {
+      "name": "inventory-view",
+      "description": "",
+      "attributes": [],
+      "references": [
+        {
+          "name": "InventoryView",
+          "url": "./src/components/inventory-view/inventory-view.ts"
+        }
+      ]
+    },
+    {
+      "name": "lab-controls",
+      "description": "",
+      "attributes": [
+        {
+          "name": "sample",
+          "description": "Type: `string`"
+        }
+      ],
+      "references": [
+        {
+          "name": "LabControls",
+          "url": "./src/components/lab-controls/lab-controls.ts"
+        }
+      ]
+    },
+    {
+      "name": "listing-price",
+      "description": "",
+      "attributes": [
+        {
+          "name": "price",
+          "description": "Type: `number`"
+        }
+      ],
+      "references": [
+        {
+          "name": "ListingPriceElement",
+          "url": "./src/components/listing-price/listing-price.ts"
+        }
+      ]
+    },
+    {
+      "name": "lithono-component-guide",
+      "description": "",
+      "attributes": [
+        {
+          "name": "shape",
+          "description": "Type: `ComponentShape`"
+        },
+        {
+          "name": "compact",
+          "description": "Type: `boolean`"
+        }
+      ],
+      "references": [
+        {
+          "name": "LithonoComponentGuide",
+          "url": "./src/components/lithono-component-guide/lithono-component-guide.ts"
+        }
+      ]
+    },
+    {
+      "name": "lithono-visual-files",
+      "description": "",
+      "attributes": [
+        {
+          "name": "zoom",
+          "description": "Type: `VisualZoom`"
+        },
+        {
+          "name": "layers",
+          "description": "Type: `string`"
+        },
+        {
+          "name": "activeConnection",
+          "description": "Type: `ConnectionId | null`"
+        }
+      ],
+      "references": [
+        {
+          "name": "LithonoVisualFiles",
+          "url": "./src/components/lithono-visual-files/lithono-visual-files.ts"
+        }
+      ]
+    },
+    {
+      "name": "lithono-visual-guide",
+      "description": "",
+      "attributes": [
+        {
+          "name": "zoom",
+          "description": "Type: `VisualZoom`"
+        },
+        {
+          "name": "focus",
+          "description": "Type: `VisualFocus`"
+        },
+        {
+          "name": "view",
+          "description": "Type: `VisualView`"
+        },
+        {
+          "name": "layers",
+          "description": "Type: `string`"
+        },
+        {
+          "name": "compact",
+          "description": "Type: `boolean`"
+        },
+        {
+          "name": "controls",
+          "description": "Type: `VisualControls`"
+        },
+        {
+          "name": "expand-href",
+          "description": "Type: `string`"
+        }
+      ],
+      "references": [
+        {
+          "name": "LithonoVisualGuide",
+          "url": "./src/components/lithono-visual-guide/lithono-visual-guide.ts"
+        }
+      ]
+    },
+    {
+      "name": "preview-host",
+      "description": "",
+      "attributes": [],
+      "references": [
+        {
+          "name": "PreviewHost",
+          "url": "./src/components/preview-host/preview-host.client.ts"
+        }
+      ]
+    },
+    {
+      "name": "property-filters",
+      "description": "",
+      "attributes": [],
+      "references": [
+        {
+          "name": "PropertyFilters",
+          "url": "./src/components/property-filters/property-filters.ts"
+        }
+      ]
+    },
+    {
+      "name": "property-map",
+      "description": "",
+      "attributes": [
+        {
+          "name": "active",
+          "description": "Type: `boolean`"
+        }
+      ],
+      "references": [
+        {
+          "name": "PropertyMap",
+          "url": "./src/components/property-map/property-map.ts"
+        }
+      ]
+    },
+    {
+      "name": "task-card",
+      "description": "",
+      "attributes": [],
+      "references": [
+        {
+          "name": "TaskCardElement",
+          "url": "./src/components/task-card/task-card.ts"
+        }
+      ]
+    },
+    {
+      "name": "theme-picker",
+      "description": "",
+      "attributes": [],
+      "references": [
+        {
+          "name": "ThemePicker",
+          "url": "./src/components/theme-picker/theme-picker.client.ts"
+        }
+      ]
+    },
+    {
+      "name": "ui-rating-stars",
+      "description": "",
+      "attributes": [
+        {
+          "name": "value",
+          "description": "Type: `number`"
+        }
+      ],
+      "references": [
+        {
+          "name": "UiRatingStars",
+          "url": "./src/components/ui-rating-stars/ui-rating-stars.ts"
+        }
+      ]
+    },
+    {
+      "name": "lithono-animate",
+      "description": "",
+      "attributes": [
+        {
+          "name": "preset",
+          "description": "Type: `AnimatePreset`"
+        },
+        {
+          "name": "stagger",
+          "description": "Type: `number`"
+        },
+        {
+          "name": "trigger",
+          "description": "Type: `'load' | 'scroll'`"
+        },
+        {
+          "name": "once",
+          "description": "Type: `boolean`"
+        }
+      ],
+      "references": [
+        {
+          "name": "LithonoAnimateElement",
+          "url": "./src/framework/animate/elements/lithono-animate.ts"
+        }
+      ]
     }
   ]
 }

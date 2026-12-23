@@ -5,134 +5,2539 @@
     {
       "kind": "javascript-module",
       "path": "src/components/dashboard-chart/dashboard-chart.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "Ordinary Lit, default shadow root; loader data only, no URL or subscriptions.",
+          "name": "DashboardChart",
+          "members": [
+            {
+              "kind": "field",
+              "name": "points",
+              "type": {
+                "text": "{ day: string; completed: number }[]"
+              },
+              "default": "[]"
+            }
+          ],
+          "superclass": {
+            "name": "LitElement",
+            "package": "lit"
+          },
+          "tagName": "dashboard-chart",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "DashboardChart",
+          "declaration": {
+            "name": "DashboardChart",
+            "module": "src/components/dashboard-chart/dashboard-chart.ts"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "dashboard-chart",
+          "declaration": {
+            "name": "DashboardChart",
+            "module": "src/components/dashboard-chart/dashboard-chart.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/dashboard-counter/dashboard-counter.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "DashboardCounter",
+          "members": [
+            {
+              "kind": "field",
+              "name": "count",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "0"
+            }
+          ],
+          "superclass": {
+            "name": "LitElement",
+            "package": "lit"
+          },
+          "tagName": "dashboard-counter",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "dashboard-counter",
+          "declaration": {
+            "name": "DashboardCounter",
+            "module": "src/components/dashboard-counter/dashboard-counter.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/dashboard-notes/dashboard-notes.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "DashboardNotes",
+          "members": [
+            {
+              "kind": "field",
+              "name": "root",
+              "static": true,
+              "default": "'light'",
+              "type": {
+                "text": "'light'"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "hydrate",
+              "type": {
+                "text": "boolean"
+              },
+              "static": true,
+              "default": "true"
+            },
+            {
+              "kind": "field",
+              "name": "project",
+              "type": {
+                "text": "Project | undefined"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "dirty",
+              "type": {
+                "text": "boolean"
+              },
+              "privacy": "private",
+              "default": "false"
+            },
+            {
+              "kind": "field",
+              "name": "projectId",
+              "type": {
+                "text": "string | undefined"
+              },
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "expectedVersion",
+              "type": {
+                "text": "number | undefined"
+              },
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "formHost",
+              "type": {
+                "text": "HTMLElement | undefined"
+              },
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "notesValue",
+              "privacy": "private",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "formVersion",
+              "privacy": "private",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "input",
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "success",
+              "privacy": "private"
+            }
+          ],
+          "superclass": {
+            "name": "LithonoElement",
+            "package": "lithono/client"
+          },
+          "tagName": "dashboard-notes",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "DashboardNotes",
+          "declaration": {
+            "name": "DashboardNotes",
+            "module": "src/components/dashboard-notes/dashboard-notes.ts"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "dashboard-notes",
+          "declaration": {
+            "name": "DashboardNotes",
+            "module": "src/components/dashboard-notes/dashboard-notes.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "default",
+          "declaration": {
+            "name": "DashboardNotes",
+            "module": "src/components/dashboard-notes/dashboard-notes.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/dashboard-status/dashboard-status.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "DashboardStatus",
+          "members": [
+            {
+              "kind": "field",
+              "name": "formHost",
+              "type": {
+                "text": "HTMLElement | undefined"
+              },
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "success",
+              "privacy": "private"
+            }
+          ],
+          "superclass": {
+            "name": "HTMLElement"
+          },
+          "tagName": "dashboard-status",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "dashboard-status",
+          "declaration": {
+            "name": "DashboardStatus",
+            "module": "src/components/dashboard-status/dashboard-status.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/dashboard-view/dashboard-view.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "DashboardView",
+          "members": [
+            {
+              "kind": "field",
+              "name": "root",
+              "static": true,
+              "default": "'light'",
+              "type": {
+                "text": "'light'"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "hydrate",
+              "type": {
+                "text": "boolean"
+              },
+              "static": true,
+              "default": "true"
+            },
+            {
+              "kind": "field",
+              "name": "data",
+              "type": {
+                "text": "DashboardData | undefined"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "error",
+              "type": {
+                "text": "string"
+              },
+              "privacy": "private",
+              "default": "''"
+            },
+            {
+              "kind": "field",
+              "name": "menu",
+              "type": {
+                "text": "boolean"
+              },
+              "privacy": "private",
+              "default": "false"
+            },
+            {
+              "kind": "field",
+              "name": "delay",
+              "type": {
+                "text": "'idle' | 'loading' | 'ready' | 'error'"
+              },
+              "privacy": "private",
+              "default": "'idle'"
+            },
+            {
+              "kind": "field",
+              "name": "url",
+              "type": {
+                "text": "ReturnType<typeof this.createState> | undefined"
+              },
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "createState",
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "unsubscribe",
+              "type": {
+                "text": "() => void | undefined"
+              },
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "generation",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "0"
+            },
+            {
+              "kind": "field",
+              "name": "connectedBefore",
+              "type": {
+                "text": "boolean"
+              },
+              "privacy": "private",
+              "default": "false"
+            },
+            {
+              "kind": "field",
+              "name": "submit",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "getSummary"
+            },
+            {
+              "kind": "method",
+              "name": "loadCounter",
+              "privacy": "protected"
+            },
+            {
+              "kind": "method",
+              "name": "toggleMenu",
+              "privacy": "protected"
+            },
+            {
+              "kind": "field",
+              "name": "unrelatedParams",
+              "type": {
+                "text": "[string, string][]"
+              },
+              "privacy": "protected",
+              "readonly": true
+            }
+          ],
+          "superclass": {
+            "name": "LithonoElement",
+            "package": "lithono/client"
+          },
+          "tagName": "dashboard-view",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "DashboardView",
+          "declaration": {
+            "name": "DashboardView",
+            "module": "src/components/dashboard-view/dashboard-view.ts"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "dashboard-view",
+          "declaration": {
+            "name": "DashboardView",
+            "module": "src/components/dashboard-view/dashboard-view.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "default",
+          "declaration": {
+            "name": "DashboardView",
+            "module": "src/components/dashboard-view/dashboard-view.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/directory-counter/directory-counter.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "DirectoryCounter",
+          "members": [
+            {
+              "kind": "field",
+              "name": "root",
+              "static": true,
+              "default": "'light'",
+              "type": {
+                "text": "'light'"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "count",
+              "type": {
+                "text": "number"
+              },
+              "default": "0"
+            },
+            {
+              "kind": "field",
+              "name": "increment"
+            }
+          ],
+          "superclass": {
+            "name": "LithonoElement",
+            "package": "lithono/client"
+          },
+          "tagName": "directory-counter",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "default",
+          "declaration": {
+            "name": "DirectoryCounter",
+            "module": "src/components/directory-counter/directory-counter.ts"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "directory-counter",
+          "declaration": {
+            "name": "DirectoryCounter",
+            "module": "src/components/directory-counter/directory-counter.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/docs-code/docs-code.client.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "Enhance server-owned markup; copying never re-renders the code or its whitespace.",
+          "name": "DocsCode",
+          "members": [
+            {
+              "kind": "field",
+              "name": "timer",
+              "type": {
+                "text": "ReturnType<typeof setTimeout> | undefined"
+              },
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "copy",
+              "privacy": "private"
+            }
+          ],
+          "superclass": {
+            "name": "HTMLElement"
+          },
+          "tagName": "docs-code",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "docs-code",
+          "declaration": {
+            "name": "DocsCode",
+            "module": "src/components/docs-code/docs-code.client.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/docs-shell/docs-shell.client.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "DocsShell",
+          "members": [
+            {
+              "kind": "field",
+              "name": "updateCurrent",
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "navigation",
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "toggle",
+              "privacy": "private"
+            }
+          ],
+          "superclass": {
+            "name": "HTMLElement"
+          },
+          "tagName": "docs-shell",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "docs-shell",
+          "declaration": {
+            "name": "DocsShell",
+            "module": "src/components/docs-shell/docs-shell.client.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/inventory-editor/inventory-editor.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "InventoryEditor",
+          "members": [
+            {
+              "kind": "field",
+              "name": "root",
+              "static": true,
+              "default": "'light'",
+              "type": {
+                "text": "'light'"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "item",
+              "type": {
+                "text": "Item"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "destination",
+              "type": {
+                "text": "string"
+              },
+              "default": "''",
+              "attribute": "destination"
+            },
+            {
+              "kind": "field",
+              "name": "draft",
+              "type": {
+                "text": "{ stock: string; threshold: string; version: number; reason: string } | undefined"
+              },
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "formHost",
+              "type": {
+                "text": "HTMLElement | undefined"
+              },
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "success",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "change",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "key",
+                  "type": {
+                    "text": "'stock' | 'threshold' | 'reason'"
+                  }
+                },
+                {
+                  "name": "event",
+                  "type": {
+                    "text": "Event"
+                  }
+                }
+              ]
+            }
+          ],
+          "attributes": [
+            {
+              "name": "destination",
+              "type": {
+                "text": "string"
+              },
+              "default": "''",
+              "fieldName": "destination"
+            }
+          ],
+          "superclass": {
+            "name": "LithonoElement",
+            "package": "lithono/client"
+          },
+          "tagName": "inventory-editor",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "InventoryEditor",
+          "declaration": {
+            "name": "InventoryEditor",
+            "module": "src/components/inventory-editor/inventory-editor.ts"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "inventory-editor",
+          "declaration": {
+            "name": "InventoryEditor",
+            "module": "src/components/inventory-editor/inventory-editor.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/inventory-view/inventory-view.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "InventoryView",
+          "members": [
+            {
+              "kind": "method",
+              "name": "createState",
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "url",
+              "type": {
+                "text": "ReturnType<InventoryView['createState']> | undefined"
+              },
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "submit",
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "unsubscribe",
+              "type": {
+                "text": "() => void | undefined"
+              },
+              "privacy": "private"
+            }
+          ],
+          "superclass": {
+            "name": "HTMLElement"
+          },
+          "tagName": "inventory-view",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "inventory-view",
+          "declaration": {
+            "name": "InventoryView",
+            "module": "src/components/inventory-view/inventory-view.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/lab-controls/lab-controls.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "LabControls",
+          "members": [
+            {
+              "kind": "field",
+              "name": "root",
+              "static": true,
+              "default": "'light'",
+              "type": {
+                "text": "'light'"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "hydrate",
+              "type": {
+                "text": "boolean"
+              },
+              "static": true,
+              "default": "true"
+            },
+            {
+              "kind": "field",
+              "name": "sample",
+              "type": {
+                "text": "string"
+              },
+              "default": "'first'",
+              "attribute": "sample"
+            },
+            {
+              "kind": "field",
+              "name": "count",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "0"
+            },
+            {
+              "kind": "field",
+              "name": "optional",
+              "type": {
+                "text": "string"
+              },
+              "privacy": "private",
+              "default": "'idle'"
+            },
+            {
+              "kind": "field",
+              "name": "mapped",
+              "type": {
+                "text": "boolean"
+              },
+              "privacy": "private",
+              "default": "false"
+            },
+            {
+              "kind": "field",
+              "name": "moduleLinks",
+              "type": {
+                "text": "string[]"
+              },
+              "privacy": "private",
+              "default": "[]"
+            },
+            {
+              "kind": "field",
+              "name": "generation",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "0"
+            },
+            {
+              "kind": "method",
+              "name": "createState",
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "url",
+              "type": {
+                "text": "ReturnType<LabControls['createState']> | undefined"
+              },
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "unsubscribe",
+              "type": {
+                "text": "() => void | undefined"
+              },
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "load",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "fail",
+                  "type": {
+                    "text": "boolean"
+                  }
+                }
+              ]
+            }
+          ],
+          "attributes": [
+            {
+              "name": "sample",
+              "type": {
+                "text": "string"
+              },
+              "default": "'first'",
+              "fieldName": "sample"
+            }
+          ],
+          "superclass": {
+            "name": "LithonoElement",
+            "package": "lithono/client"
+          },
+          "tagName": "lab-controls",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "LabControls",
+          "declaration": {
+            "name": "LabControls",
+            "module": "src/components/lab-controls/lab-controls.ts"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "lab-controls",
+          "declaration": {
+            "name": "LabControls",
+            "module": "src/components/lab-controls/lab-controls.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "default",
+          "declaration": {
+            "name": "LabControls",
+            "module": "src/components/lab-controls/lab-controls.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/listing-price/listing-price.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "ListingPriceElement",
+          "members": [
+            {
+              "kind": "field",
+              "name": "root",
+              "static": true,
+              "default": "'light'",
+              "type": {
+                "text": "'light'"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "hydrate",
+              "type": {
+                "text": "boolean"
+              },
+              "static": true,
+              "default": "true"
+            },
+            {
+              "kind": "field",
+              "name": "price",
+              "type": {
+                "text": "number"
+              },
+              "default": "0",
+              "attribute": "price"
+            },
+            {
+              "kind": "field",
+              "name": "message",
+              "type": {
+                "text": "string"
+              },
+              "privacy": "private",
+              "default": "''"
+            },
+            {
+              "kind": "field",
+              "name": "pending",
+              "type": {
+                "text": "boolean"
+              },
+              "privacy": "private",
+              "default": "false"
+            },
+            {
+              "kind": "field",
+              "name": "#formHost",
+              "privacy": "private",
+              "type": {
+                "text": "HTMLElement | undefined"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "#onSuccess",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "applyDiscount",
+              "privacy": "private"
+            }
+          ],
+          "attributes": [
+            {
+              "name": "price",
+              "type": {
+                "text": "number"
+              },
+              "default": "0",
+              "fieldName": "price"
+            }
+          ],
+          "superclass": {
+            "name": "LithonoElement",
+            "package": "lithono/client"
+          },
+          "tagName": "listing-price",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "ListingPriceElement",
+          "declaration": {
+            "name": "ListingPriceElement",
+            "module": "src/components/listing-price/listing-price.ts"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "listing-price",
+          "declaration": {
+            "name": "ListingPriceElement",
+            "module": "src/components/listing-price/listing-price.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "default",
+          "declaration": {
+            "name": "ListingPriceElement",
+            "module": "src/components/listing-price/listing-price.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/lithono-component-guide/lithono-component-guide.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "LithonoComponentGuide",
+          "members": [
+            {
+              "kind": "field",
+              "name": "root",
+              "static": true,
+              "default": "'light'",
+              "type": {
+                "text": "'light'"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "shape",
+              "type": {
+                "text": "ComponentShape"
+              },
+              "default": "'trio'",
+              "attribute": "shape",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "compact",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "attribute": "compact",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "shapeOrder",
+              "readonly": true,
+              "default": "COMPONENT_SHAPE_ORDER"
+            },
+            {
+              "kind": "field",
+              "name": "shapes",
+              "readonly": true,
+              "default": "COMPONENT_SHAPES"
+            },
+            {
+              "kind": "field",
+              "name": "safeShape",
+              "type": {
+                "text": "ComponentShape"
+              },
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "current",
+              "type": {
+                "text": "ComponentShapeSpec"
+              },
+              "readonly": true
+            },
+            {
+              "kind": "method",
+              "name": "selectShape",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "next",
+                  "type": {
+                    "text": "ComponentShape"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "layerLabel",
+              "return": {
+                "type": {
+                  "text": "string"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "layer",
+                  "type": {
+                    "text": "'html' | 'css' | 'ts'"
+                  }
+                }
+              ]
+            }
+          ],
+          "attributes": [
+            {
+              "name": "shape",
+              "type": {
+                "text": "ComponentShape"
+              },
+              "default": "'trio'",
+              "fieldName": "shape"
+            },
+            {
+              "name": "compact",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "fieldName": "compact"
+            }
+          ],
+          "superclass": {
+            "name": "LithonoElement",
+            "package": "lithono/client"
+          },
+          "tagName": "lithono-component-guide",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "default",
+          "declaration": {
+            "name": "LithonoComponentGuide",
+            "module": "src/components/lithono-component-guide/lithono-component-guide.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/lithono-visual-files/lithono-visual-files.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "LithonoVisualFiles",
+          "members": [
+            {
+              "kind": "field",
+              "name": "root",
+              "static": true,
+              "default": "'light'",
+              "type": {
+                "text": "'light'"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "files",
+              "type": {
+                "text": "readonly VisualFileSpec[]"
+              },
+              "default": "[]"
+            },
+            {
+              "kind": "field",
+              "name": "zoom",
+              "type": {
+                "text": "VisualZoom"
+              },
+              "default": "'blueprint'",
+              "attribute": "zoom"
+            },
+            {
+              "kind": "field",
+              "name": "layers",
+              "type": {
+                "text": "string"
+              },
+              "default": "'html,css,ts'",
+              "attribute": "layers"
+            },
+            {
+              "kind": "field",
+              "name": "activeConnection",
+              "type": {
+                "text": "ConnectionId | null"
+              },
+              "default": "null",
+              "attribute": "activeConnection"
+            },
+            {
+              "kind": "method",
+              "name": "isLayerOn",
+              "return": {
+                "type": {
+                  "text": "boolean"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "layer",
+                  "type": {
+                    "text": "VisualLayer"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "isFileHighlighted",
+              "return": {
+                "type": {
+                  "text": "boolean"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "file",
+                  "type": {
+                    "text": "VisualFileSpec"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "layerTitle",
+              "return": {
+                "type": {
+                  "text": "string"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "layer",
+                  "type": {
+                    "text": "VisualLayer"
+                  }
+                }
+              ]
+            }
+          ],
+          "attributes": [
+            {
+              "name": "zoom",
+              "type": {
+                "text": "VisualZoom"
+              },
+              "default": "'blueprint'",
+              "fieldName": "zoom"
+            },
+            {
+              "name": "layers",
+              "type": {
+                "text": "string"
+              },
+              "default": "'html,css,ts'",
+              "fieldName": "layers"
+            },
+            {
+              "name": "activeConnection",
+              "type": {
+                "text": "ConnectionId | null"
+              },
+              "default": "null",
+              "fieldName": "activeConnection"
+            }
+          ],
+          "superclass": {
+            "name": "LithonoElement",
+            "package": "lithono/client"
+          },
+          "tagName": "lithono-visual-files",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "default",
+          "declaration": {
+            "name": "LithonoVisualFiles",
+            "module": "src/components/lithono-visual-files/lithono-visual-files.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/lithono-visual-guide/lithono-visual-guide.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "LithonoVisualGuide",
+          "members": [
+            {
+              "kind": "field",
+              "name": "root",
+              "static": true,
+              "default": "'light'",
+              "type": {
+                "text": "'light'"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "zoom",
+              "type": {
+                "text": "VisualZoom"
+              },
+              "default": "'blueprint'",
+              "attribute": "zoom",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "focusRegion",
+              "type": {
+                "text": "VisualFocus"
+              },
+              "default": "'all'",
+              "attribute": "focus",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "view",
+              "type": {
+                "text": "VisualView"
+              },
+              "default": "'source'",
+              "attribute": "view",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "layers",
+              "type": {
+                "text": "string"
+              },
+              "default": "'html,css,ts'",
+              "attribute": "layers",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "compact",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "attribute": "compact",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "controls",
+              "type": {
+                "text": "VisualControls"
+              },
+              "default": "'full'",
+              "attribute": "controls",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "expandHref",
+              "type": {
+                "text": "string"
+              },
+              "default": "''",
+              "attribute": "expand-href"
+            },
+            {
+              "kind": "field",
+              "name": "activeConnection",
+              "type": {
+                "text": "ConnectionId | null"
+              },
+              "default": "null"
+            },
+            {
+              "kind": "field",
+              "name": "previewQuantity",
+              "type": {
+                "text": "number"
+              },
+              "default": "1"
+            },
+            {
+              "kind": "field",
+              "name": "regions",
+              "readonly": true,
+              "default": "VISUAL_REGIONS"
+            },
+            {
+              "kind": "field",
+              "name": "connections",
+              "readonly": true,
+              "default": "VISUAL_CONNECTIONS"
+            },
+            {
+              "kind": "field",
+              "name": "builtBuckets",
+              "readonly": true,
+              "default": "VISUAL_BUILT_BUCKETS"
+            },
+            {
+              "kind": "field",
+              "name": "layerList",
+              "type": {
+                "text": "readonly VisualLayer[]"
+              },
+              "readonly": true,
+              "default": "['html', 'css', 'ts']"
+            },
+            {
+              "kind": "field",
+              "name": "focusOrder",
+              "type": {
+                "text": "readonly VisualFocus[]"
+              },
+              "readonly": true,
+              "default": "['all', 'layout', 'page', 'fragment', 'component']"
+            },
+            {
+              "kind": "field",
+              "name": "childRegions",
+              "type": {
+                "text": "readonly Exclude<VisualFocus, 'all' | 'layout' | 'page'>[]"
+              },
+              "readonly": true,
+              "default": "['fragment', 'component']"
+            },
+            {
+              "kind": "field",
+              "name": "safeZoom",
+              "type": {
+                "text": "VisualZoom"
+              },
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "zoomIndex",
+              "type": {
+                "text": "number"
+              },
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "safeFocus",
+              "type": {
+                "text": "VisualFocus"
+              },
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "safeView",
+              "type": {
+                "text": "VisualView"
+              },
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "safeControls",
+              "type": {
+                "text": "VisualControls"
+              },
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "activeLayers",
+              "type": {
+                "text": "Set<VisualLayer>"
+              },
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "hasHtml",
+              "type": {
+                "text": "boolean"
+              },
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "hasCss",
+              "type": {
+                "text": "boolean"
+              },
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "hasTs",
+              "type": {
+                "text": "boolean"
+              },
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "focusedRegion",
+              "type": {
+                "text": "VisualRegionSpec | null"
+              },
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "resolvedExpandHref",
+              "type": {
+                "text": "string"
+              },
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "activeConnectionSpec",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "zoomLabel",
+              "type": {
+                "text": "string"
+              },
+              "readonly": true
+            },
+            {
+              "kind": "method",
+              "name": "filesFor",
+              "return": {
+                "type": {
+                  "text": "VisualFileSpec[]"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "region",
+                  "type": {
+                    "text": "Exclude<VisualFocus, 'all'>"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "filesForBucket",
+              "return": {
+                "type": {
+                  "text": "VisualFileSpec[]"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "bucket",
+                  "type": {
+                    "text": "VisualBuiltBucket"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "isRegionDimmed",
+              "return": {
+                "type": {
+                  "text": "boolean"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "region",
+                  "type": {
+                    "text": "Exclude<VisualFocus, 'all'>"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "isRegionFocused",
+              "return": {
+                "type": {
+                  "text": "boolean"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "region",
+                  "type": {
+                    "text": "Exclude<VisualFocus, 'all'>"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "isLayerOn",
+              "return": {
+                "type": {
+                  "text": "boolean"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "layer",
+                  "type": {
+                    "text": "VisualLayer"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "isFileHighlighted",
+              "return": {
+                "type": {
+                  "text": "boolean"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "file",
+                  "type": {
+                    "text": "VisualFileSpec"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "focusTitle",
+              "return": {
+                "type": {
+                  "text": "string"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "target",
+                  "type": {
+                    "text": "VisualFocus"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "layerTitle",
+              "return": {
+                "type": {
+                  "text": "string"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "layer",
+                  "type": {
+                    "text": "VisualLayer"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "field",
+              "name": "setZoom"
+            },
+            {
+              "kind": "field",
+              "name": "stepZoom"
+            },
+            {
+              "kind": "field",
+              "name": "onZoomInput"
+            },
+            {
+              "kind": "field",
+              "name": "setFocus"
+            },
+            {
+              "kind": "field",
+              "name": "setView"
+            },
+            {
+              "kind": "field",
+              "name": "toggleLayer"
+            },
+            {
+              "kind": "field",
+              "name": "toggleConnection"
+            },
+            {
+              "kind": "field",
+              "name": "selectRegionClick"
+            },
+            {
+              "kind": "field",
+              "name": "incrementPreview"
+            },
+            {
+              "kind": "field",
+              "name": "decrementPreview"
+            }
+          ],
+          "attributes": [
+            {
+              "name": "zoom",
+              "type": {
+                "text": "VisualZoom"
+              },
+              "default": "'blueprint'",
+              "fieldName": "zoom"
+            },
+            {
+              "name": "focus",
+              "type": {
+                "text": "VisualFocus"
+              },
+              "default": "'all'",
+              "fieldName": "focusRegion"
+            },
+            {
+              "name": "view",
+              "type": {
+                "text": "VisualView"
+              },
+              "default": "'source'",
+              "fieldName": "view"
+            },
+            {
+              "name": "layers",
+              "type": {
+                "text": "string"
+              },
+              "default": "'html,css,ts'",
+              "fieldName": "layers"
+            },
+            {
+              "name": "compact",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "fieldName": "compact"
+            },
+            {
+              "name": "controls",
+              "type": {
+                "text": "VisualControls"
+              },
+              "default": "'full'",
+              "fieldName": "controls"
+            },
+            {
+              "name": "expand-href",
+              "type": {
+                "text": "string"
+              },
+              "default": "''",
+              "fieldName": "expandHref"
+            }
+          ],
+          "superclass": {
+            "name": "LithonoElement",
+            "package": "lithono/client"
+          },
+          "tagName": "lithono-visual-guide",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "default",
+          "declaration": {
+            "name": "LithonoVisualGuide",
+            "module": "src/components/lithono-visual-guide/lithono-visual-guide.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/preview-host/preview-host.client.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "PreviewHost",
+          "members": [
+            {
+              "kind": "field",
+              "name": "generation",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "0"
+            },
+            {
+              "kind": "field",
+              "name": "activate",
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "load",
+              "privacy": "private"
+            }
+          ],
+          "superclass": {
+            "name": "HTMLElement"
+          },
+          "tagName": "preview-host",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "preview-host",
+          "declaration": {
+            "name": "PreviewHost",
+            "module": "src/components/preview-host/preview-host.client.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/property-filters/property-filters.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "PropertyFilters",
+          "members": [
+            {
+              "kind": "field",
+              "name": "root",
+              "static": true,
+              "default": "'light'",
+              "type": {
+                "text": "'light'"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "hydrate",
+              "type": {
+                "text": "boolean"
+              },
+              "static": true,
+              "default": "true"
+            },
+            {
+              "kind": "field",
+              "name": "data",
+              "type": {
+                "text": "ExplorerData | undefined"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "view",
+              "type": {
+                "text": "'list' | 'map' | undefined"
+              },
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "error",
+              "type": {
+                "text": "string"
+              },
+              "privacy": "private",
+              "default": "''"
+            },
+            {
+              "kind": "field",
+              "name": "url",
+              "type": {
+                "text": "ReturnType<typeof this.createState> | undefined"
+              },
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "createState",
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "unsubscribe",
+              "type": {
+                "text": "() => void | undefined"
+              },
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "connectedBefore",
+              "type": {
+                "text": "boolean"
+              },
+              "privacy": "private",
+              "default": "false"
+            },
+            {
+              "kind": "field",
+              "name": "onSubmit",
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "onClick",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "shouldRender",
+              "return": {
+                "type": {
+                  "text": "boolean"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "name": "currentHref",
+              "type": {
+                "text": "string"
+              },
+              "privacy": "protected",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "currentQuery",
+              "type": {
+                "text": "PropertyQuery"
+              },
+              "privacy": "protected",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "currentView",
+              "type": {
+                "text": "'list' | 'map'"
+              },
+              "privacy": "protected",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "unrelatedParams",
+              "type": {
+                "text": "[string, string][]"
+              },
+              "privacy": "protected",
+              "readonly": true
+            },
+            {
+              "kind": "method",
+              "name": "viewHref",
+              "privacy": "protected",
+              "return": {
+                "type": {
+                  "text": "string"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "view",
+                  "type": {
+                    "text": "'list' | 'map'"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "pageHref",
+              "privacy": "protected",
+              "return": {
+                "type": {
+                  "text": "string"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "page",
+                  "type": {
+                    "text": "number"
+                  }
+                }
+              ]
+            }
+          ],
+          "superclass": {
+            "name": "LithonoElement",
+            "package": "lithono/client"
+          },
+          "tagName": "property-filters",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "PropertyFilters",
+          "declaration": {
+            "name": "PropertyFilters",
+            "module": "src/components/property-filters/property-filters.ts"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "property-filters",
+          "declaration": {
+            "name": "PropertyFilters",
+            "module": "src/components/property-filters/property-filters.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "default",
+          "declaration": {
+            "name": "PropertyFilters",
+            "module": "src/components/property-filters/property-filters.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/property-map/property-map.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "PropertyMap",
+          "members": [
+            {
+              "kind": "field",
+              "name": "root",
+              "static": true,
+              "default": "'light'",
+              "type": {
+                "text": "'light'"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "hydrate",
+              "type": {
+                "text": "boolean"
+              },
+              "static": true,
+              "default": "true"
+            },
+            {
+              "kind": "field",
+              "name": "active",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "attribute": "active"
+            },
+            {
+              "kind": "field",
+              "name": "listings",
+              "type": {
+                "text": "MapPoint[]"
+              },
+              "privacy": "private",
+              "default": "[]"
+            },
+            {
+              "kind": "field",
+              "name": "unsubscribe",
+              "type": {
+                "text": "() => void | undefined"
+              },
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "config",
+              "type": {
+                "text": "{ styleUrl?: string; attribution?: string }"
+              },
+              "default": "{}"
+            },
+            {
+              "kind": "field",
+              "name": "status",
+              "type": {
+                "text": "string"
+              },
+              "privacy": "private",
+              "default": "'Map loading…'"
+            },
+            {
+              "kind": "field",
+              "name": "map",
+              "type": {
+                "text": "LibreMap | undefined"
+              },
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "markers",
+              "type": {
+                "text": "Marker[]"
+              },
+              "privacy": "private",
+              "default": "[]"
+            },
+            {
+              "kind": "field",
+              "name": "generation",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "0"
+            },
+            {
+              "kind": "field",
+              "name": "loading",
+              "type": {
+                "text": "boolean"
+              },
+              "privacy": "private",
+              "default": "false"
+            },
+            {
+              "kind": "field",
+              "name": "sdk",
+              "type": {
+                "text": "typeof import('maplibre-gl') | undefined"
+              },
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "activate",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "updateMarkers",
+              "privacy": "private"
+            }
+          ],
+          "attributes": [
+            {
+              "name": "active",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "fieldName": "active"
+            }
+          ],
+          "superclass": {
+            "name": "LithonoElement",
+            "package": "lithono/client"
+          },
+          "tagName": "property-map",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "PropertyMap",
+          "declaration": {
+            "name": "PropertyMap",
+            "module": "src/components/property-map/property-map.ts"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "property-map",
+          "declaration": {
+            "name": "PropertyMap",
+            "module": "src/components/property-map/property-map.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "default",
+          "declaration": {
+            "name": "PropertyMap",
+            "module": "src/components/property-map/property-map.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/task-card/task-card.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "TaskCardElement",
+          "members": [
+            {
+              "kind": "field",
+              "name": "root",
+              "static": true,
+              "default": "'light'",
+              "type": {
+                "text": "'light'"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "hydrate",
+              "type": {
+                "text": "boolean"
+              },
+              "static": true,
+              "default": "true"
+            },
+            {
+              "kind": "field",
+              "name": "data",
+              "type": {
+                "text": "TaskCardData | undefined"
+              }
+            }
+          ],
+          "superclass": {
+            "name": "LithonoElement",
+            "package": "lithono/client"
+          },
+          "tagName": "task-card",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "TaskCardElement",
+          "declaration": {
+            "name": "TaskCardElement",
+            "module": "src/components/task-card/task-card.ts"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "task-card",
+          "declaration": {
+            "name": "TaskCardElement",
+            "module": "src/components/task-card/task-card.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "default",
+          "declaration": {
+            "name": "TaskCardElement",
+            "module": "src/components/task-card/task-card.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/theme-picker/theme-picker.client.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "ThemePicker",
+          "members": [
+            {
+              "kind": "field",
+              "name": "change",
+              "privacy": "private"
+            }
+          ],
+          "superclass": {
+            "name": "HTMLElement"
+          },
+          "tagName": "theme-picker",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "theme-picker",
+          "declaration": {
+            "name": "ThemePicker",
+            "module": "src/components/theme-picker/theme-picker.client.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/components/ui-rating-stars/ui-rating-stars.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "variable",
+          "name": "ratingPrimitive"
+        },
+        {
+          "kind": "class",
+          "description": "",
+          "name": "UiRatingStars",
+          "members": [
+            {
+              "kind": "field",
+              "name": "value",
+              "type": {
+                "text": "number"
+              },
+              "default": "0",
+              "attribute": "value",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "ratingCtrl",
+              "default": "new UiPrimitiveController(this, ratingPrimitive, { itemSelector: 'button[data-value]', getOptions: () => ({ value: this.value, defaultValue: this.value, onValueChange: (newValue: number, details: { reason?: string }) => { this.value = newValue; this.dispatchEvent( new CustomEvent('valuechange', { detail: { value: newValue, reason: details?.reason }, bubbles: true, composed: true, }) ); }, }), })"
+            }
+          ],
+          "attributes": [
+            {
+              "name": "value",
+              "type": {
+                "text": "number"
+              },
+              "default": "0",
+              "fieldName": "value"
+            }
+          ],
+          "superclass": {
+            "name": "LithonoElement",
+            "package": "lithono/client"
+          },
+          "tagName": "ui-rating-stars",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "ratingPrimitive",
+          "declaration": {
+            "name": "ratingPrimitive",
+            "module": "src/components/ui-rating-stars/ui-rating-stars.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "default",
+          "declaration": {
+            "name": "UiRatingStars",
+            "module": "src/components/ui-rating-stars/ui-rating-stars.ts"
+          }
+        }
+      ]
     },
     {
       "kind": "javascript-module",
       "path": "src/framework/animate/elements/lithono-animate.ts",
-      "declarations": [],
-      "exports": []
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "",
+          "name": "LithonoAnimateElement",
+          "members": [
+            {
+              "kind": "field",
+              "name": "root",
+              "static": true,
+              "default": "'host'",
+              "type": {
+                "text": "'host'"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "lithonoStyles",
+              "type": {
+                "text": "array"
+              },
+              "static": true,
+              "default": "['/src/framework/animate/elements/lithono-animate.css']"
+            },
+            {
+              "kind": "field",
+              "name": "preset",
+              "type": {
+                "text": "AnimatePreset"
+              },
+              "default": "'fade-up'",
+              "attribute": "preset"
+            },
+            {
+              "kind": "field",
+              "name": "stagger",
+              "type": {
+                "text": "number"
+              },
+              "default": "0",
+              "attribute": "stagger"
+            },
+            {
+              "kind": "field",
+              "name": "trigger",
+              "type": {
+                "text": "'load' | 'scroll'"
+              },
+              "default": "'load'",
+              "attribute": "trigger"
+            },
+            {
+              "kind": "field",
+              "name": "once",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "attribute": "once"
+            },
+            {
+              "kind": "field",
+              "name": "#played",
+              "privacy": "private",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false"
+            },
+            {
+              "kind": "field",
+              "name": "#anim",
+              "privacy": "private",
+              "type": {
+                "text": "ReturnType<typeof animate> | undefined"
+              }
+            },
+            {
+              "kind": "method",
+              "name": "#play",
+              "privacy": "private"
+            }
+          ],
+          "attributes": [
+            {
+              "name": "preset",
+              "type": {
+                "text": "AnimatePreset"
+              },
+              "default": "'fade-up'",
+              "fieldName": "preset"
+            },
+            {
+              "name": "stagger",
+              "type": {
+                "text": "number"
+              },
+              "default": "0",
+              "fieldName": "stagger"
+            },
+            {
+              "name": "trigger",
+              "type": {
+                "text": "'load' | 'scroll'"
+              },
+              "default": "'load'",
+              "fieldName": "trigger"
+            },
+            {
+              "name": "once",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "fieldName": "once"
+            }
+          ],
+          "mixins": [
+            {
+              "name": "Lithono",
+              "package": "lithono/client"
+            }
+          ],
+          "superclass": {
+            "name": "LitElement",
+            "package": "lit"
+          },
+          "tagName": "lithono-animate",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "LithonoAnimateElement",
+          "declaration": {
+            "name": "LithonoAnimateElement",
+            "module": "src/framework/animate/elements/lithono-animate.ts"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "lithono-animate",
+          "declaration": {
+            "name": "LithonoAnimateElement",
+            "module": "src/framework/animate/elements/lithono-animate.ts"
+          }
+        }
+      ]
     }
   ]
 }

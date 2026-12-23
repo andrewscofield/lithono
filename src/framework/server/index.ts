@@ -6,6 +6,7 @@ import { html, unsafeStatic } from 'lit/static-html.js';
 import { renderLight } from '@lit-labs/ssr-client/directives/render-light.js';
 import type {
   ActionFailureContext,
+  HistoryCacheConfig,
   InlinePolicy,
   LithonoData,
   LithonoPlugin,
@@ -58,6 +59,8 @@ export interface LithonoAppOptions {
   schema?: SchemaOptions;
   inline?: InlinePolicy;
   viewTransitions?: ViewTransitionsConfig;
+  historyCache?: HistoryCacheConfig;
+  buildId?: string;
   /** Additional canonical origins accepted by same-origin action checks behind reverse proxies (e.g. `['https://app.example.com']`). */
   trustedOrigins?: string[];
 }
@@ -97,6 +100,7 @@ function buildRequestContext(
 
 async function handleError(c: Context, error: unknown) {
   if (error instanceof Response) return error;
+  if (error instanceof Error && error.cause instanceof Response) return error.cause;
   if (error instanceof HttpError) {
     return c.newResponse(error.expose ? error.message : 'Request failed', {
       status: error.status as never,
@@ -277,6 +281,7 @@ async function loadState(
     failure: failure ? jsonData(failure, 'action failure') : null,
     actions: toActionMeta(route.page.actions, route.page.mcp),
     ...(route.page.mcp !== undefined ? { mcp: route.page.mcp } : {}),
+    ...(options.buildId ? { buildId: options.buildId } : {}),
     user,
     session,
   };
@@ -440,6 +445,9 @@ async function renderRoute(
     hydrate: route.hydrate,
     ...(route.page.mcp !== undefined ? { mcp: route.page.mcp } : {}),
     ...(options.viewTransitions !== undefined ? { viewTransitions: options.viewTransitions } : {}),
+    ...(options.historyCache !== undefined ? { historyCache: options.historyCache } : {}),
+    ...(route.page.cache === false ? { routeCache: false } : {}),
+    ...(options.buildId ? { buildId: options.buildId } : {}),
     ...publicData,
     url: state.url,
     layouts: state.layouts,
@@ -496,11 +504,22 @@ export function createLithonoApp(options: LithonoAppOptions = {}) {
 
   const ready = (async () => {
     setJsonSchemaProvider(options.schema?.toJSONSchema);
-    if (options.inline === undefined || options.viewTransitions === undefined) {
+    if (
+      options.inline === undefined ||
+      options.viewTransitions === undefined ||
+      options.historyCache === undefined ||
+      options.buildId === undefined
+    ) {
       const config = import.meta.env?.DEV ? await (await import('../config.ts')).loadLithonoConfig() : productionDocument;
       options.inline ??= config.inline ?? 'styles';
       if (options.viewTransitions === undefined && config.viewTransitions !== undefined) {
         options.viewTransitions = config.viewTransitions;
+      }
+      if (options.historyCache === undefined && config.historyCache !== undefined) {
+        options.historyCache = config.historyCache;
+      }
+      if (options.buildId === undefined && productionDocument.buildId) {
+        options.buildId = productionDocument.buildId;
       }
     }
 

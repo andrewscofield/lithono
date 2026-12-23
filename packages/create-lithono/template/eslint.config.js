@@ -4,6 +4,7 @@ import wcPlugin from 'eslint-plugin-wc';
 
 export default tseslint.config(
   { ignores: ['dist/**', 'node_modules/**', 'src/framework/generated/**'] },
+  { languageOptions: { parserOptions: { tsconfigRootDir: import.meta.dirname } } },
   ...tseslint.configs.recommended,
   litPlugin.configs['flat/recommended'],
   wcPlugin.configs['flat/recommended'],
