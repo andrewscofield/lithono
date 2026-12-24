@@ -163,3 +163,54 @@ test('router falls back to full navigation when server buildId changes across a 
   expect(await page.evaluate(() => (window as unknown as Record<string, unknown>).__sameDocumentMarker)).toBeUndefined();
   await expect(page.locator('phase2-page h1')).toHaveText('revision 1');
 });
+
+test('historyCache still caches non-hydrated outlets that keep defer-hydration', async ({ page }) => {
+  await page.goto('/phase2/alpha?rev=0');
+  await page.waitForFunction(() => !!customElements.get('phase2-page') && !document.querySelector('[defer-hydration]'));
+
+  // Simulate a `hydrate: false` page (like a streaming HTML-only shell) where the page element
+  // retains `defer-hydration` permanently and is NOT listed in `hydrationTags`.
+  await page.evaluate(async () => {
+    const { getLithonoData, setLithonoData } = await import('/src/framework/client/data.ts' as string);
+    const data = getLithonoData();
+    data.historyCache = { enabled: true, maxEntries: 5, maxAgeMs: 60_000 };
+    data.hydrate = false;
+    data.hydrationTags = ['phase2-layout'];
+    setLithonoData(data);
+
+    const pageEl = document.querySelector('phase2-page')!;
+    pageEl.setAttribute('defer-hydration', '');
+    (window as unknown as Record<string, unknown>).__staticPageNode = pageEl;
+  });
+
+  await page.evaluate(async () => {
+    const { navigate } = await import('/src/framework/client/router.ts' as string);
+    await navigate('/phase2/beta?rev=1');
+  });
+  await expect(page.locator('phase2-page h1')).toHaveText('revision 1');
+
+  await page.evaluate(async () => {
+    const { getLithonoData, setLithonoData } = await import('/src/framework/client/data.ts' as string);
+    const data = getLithonoData();
+    data.historyCache = { enabled: true, maxEntries: 5, maxAgeMs: 60_000 };
+    setLithonoData(data);
+  });
+
+  const restoredEvent = page.evaluate(
+    () =>
+      new Promise<{ restoredFromCache?: boolean }>((resolve) => {
+        document.addEventListener(
+          'lithono:navigation',
+          (event) => resolve((event as CustomEvent<{ restoredFromCache?: boolean }>).detail),
+          { once: true }
+        );
+      })
+  );
+  await page.goBack();
+  expect((await restoredEvent).restoredFromCache).toBe(true);
+  expect(
+    await page.evaluate(
+      () => document.querySelector('phase2-page') === (window as unknown as Record<string, unknown>).__staticPageNode
+    )
+  ).toBe(true);
+});

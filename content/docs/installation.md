@@ -30,8 +30,10 @@ Open the URL printed by Vite, normally `http://localhost:5173`. The starter incl
 To add Lithono to an existing project instead:
 
 ```shell
-pnpm add lithono lit
+pnpm add lithono lit hono
 ```
+
+Lit, Hono, and Vite (`>=8.2.0 <9`) are required peers.
 
 Application imports use `@/` for the source root—for example, `@/lib/starter.ts` refers to `src/lib/starter.ts`. Both Vite and TypeScript are configured by the framework/starter. See [project structure](/docs/project-structure#import-from-your-source-root) for the details.
 

@@ -5,7 +5,7 @@ Lit-first, server-first web-component applications with Hono, Vite, Edge/Node SS
 ## Installation
 
 ```sh
-pnpm install lithono lit
+pnpm install lithono lit hono
 ```
 
 Or scaffold a starter application:
@@ -40,7 +40,7 @@ The [streaming guide](dist/docs/rendering.md) ships in this package and includes
 | `lithono/ui` | Optional `@ui-sdk/core` `UiPrimitiveController` and primitive builders |
 | `lithono/webmcp` | W3C WebMCP adapter, declarative form helpers, `document.modelContext` bridge, and reactive tool controller |
 
-Install `better-auth`, `animejs`, `@ui-sdk/core`, or `@ui-sdk/web` only when using their integrations. Lit and Vite are required peers. Lit SSR dependencies are pinned because light-DOM hydration includes a version-sensitive compatibility adapter.
+Install `better-auth`, `animejs`, `@ui-sdk/core`, or `@ui-sdk/web` only when using their integrations. Lit, Hono, and Vite are required peers. Lit SSR dependencies are pinned because light-DOM hydration includes a version-sensitive compatibility adapter.
 
 ## Build and deployment
 

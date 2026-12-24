@@ -48,7 +48,7 @@ pnpm dev
 Or install `lithono` in an existing project:
 
 ```sh
-pnpm add lithono lit
+pnpm add lithono lit hono
 ```
 
 Follow [installation](content/docs/installation.md) for requirements, generated project checks, and instructions on packing local workspace builds for testing unpublished changes. `pnpm test:package` exercises the packaged starter in an independent test application, including strict declarations through real package exports, application `@/` imports, CLI generation, development/production SSR, and Chromium hydration.

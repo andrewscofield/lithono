@@ -18,8 +18,7 @@ Do not deploy a new server with stale browser assets or retain old generated tem
 
 ## Hono v5, Anime.js v5, and optional peer updates
 
-- **Apps that only list `lithono` and `lit`:** If your app does not import `hono`, `@hono/node-server`, `animejs`, or `@ui-sdk/*` directly, updating `lithono` brings in `hono@^5.0.0` automatically with no extra package changes.
-- **Apps that explicitly list `hono`** (custom API routers, plugins, middleware, or `src/server.ts`): Bump `hono` to `^5.0.0` so a single Hono version is installed and `Context`/`Hono` types match `lithono/server`. Review Hono v5 breaking changes:
+- **Required peer `hono@^5.0.0`:** `hono` moved from a direct dependency to a required `peerDependency` (alongside `lit` and `vite`) so every app runs a single shared Hono instance without silent version drift. Ensure `"hono": "^5.0.0"` is listed in your app's `package.json`, and review Hono v5 breaking changes:
   - `c.req.query()` / `c.req.queries()` without a key now return `string | undefined` values.
   - `c.req.json()` now returns `Promise<unknown>` instead of `Promise<any>`.
   - Runtime adapters moved from `hono/*` to scoped `@hono/*` packages (`hono/cloudflare-pages` was removed in favor of Workers with static assets).

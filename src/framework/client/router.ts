@@ -128,6 +128,19 @@ function getScrollContainer(): HTMLElement | null {
   );
 }
 
+function hasPendingHydration(outlet: Element, data: LithonoData): boolean {
+  const scheduled = new Set(
+    data.hydrationTags ?? [...(data.hydrate ? [data.pageTag] : []), ...data.layoutTags]
+  );
+  if (outlet.hasAttribute('defer-hydration') && scheduled.has(outlet.localName)) {
+    return true;
+  }
+  for (const el of outlet.querySelectorAll('[defer-hydration]')) {
+    if (scheduled.has(el.localName)) return true;
+  }
+  return false;
+}
+
 function captureScrollPosition(): SavedScrollPosition {
   const container = getScrollContainer();
   return {
@@ -320,9 +333,8 @@ export function startRouter(enhance: () => void): void {
     if (!cacheCfg.enabled || prevData.routeCache === false) return;
     if (
       streamingHref === prevHref ||
-      document.querySelector('[data-lithono-region][data-stream-status="loading"]') ||
-      outlet.hasAttribute('defer-hydration') ||
-      outlet.querySelector('[defer-hydration]')
+      outlet.querySelector('[data-lithono-region][data-stream-status="loading"]') ||
+      hasPendingHydration(outlet, prevData)
     ) {
       return;
     }
@@ -357,7 +369,7 @@ export function startRouter(enhance: () => void): void {
     const request = ++generation;
     const previous = getLithonoData();
     const previousAuthKey = computeAuthKey(previous.user, previous.session);
-    const fromHref = committedHref;
+    const fromHref = options.popstate ? committedHref : location.href;
     const url = new URL(href);
     const samePage = !options.forceSwap && url.pathname === previous.path && previous.hydrate;
     const nextNavIndex = currentNavigationIndex();
@@ -565,6 +577,9 @@ export function startRouter(enhance: () => void): void {
                 restoreScrollPosition(cached.scroll);
               }
             );
+            requestAnimationFrame(() => {
+              if (request === generation) restoreScrollPosition(cached.scroll);
+            });
             announce();
             committedHref = location.href;
             lastNavIndex = currentNavigationIndex();
