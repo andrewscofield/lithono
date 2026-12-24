@@ -121,6 +121,20 @@ if (git(['rev-parse', '-q', '--verify', `refs/tags/${tag}`], { allowFailure: tru
   process.exit(1);
 }
 
+const whoami = spawnSync('pnpm', ['whoami'], {
+  cwd: root,
+  encoding: 'utf8',
+  stdio: ['ignore', 'pipe', 'pipe'],
+  env: process.env,
+});
+if (whoami.status !== 0) {
+  console.error('pnpm is not authenticated with npm. Run "pnpm login" (not "npm login") and retry.');
+  const detail = (whoami.stderr || whoami.stdout || '').trim();
+  if (detail) console.error(detail);
+  process.exit(1);
+}
+console.log(`Authenticated with npm via pnpm as: ${whoami.stdout.trim()}`);
+
 const originals = new Map();
 for (const rel of VERSION_FILES) {
   const abs = resolve(root, rel);
