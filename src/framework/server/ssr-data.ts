@@ -66,6 +66,13 @@ export function runWithSsrData<T>(data: Partial<LithonoData>, fn: () => Promise<
  * Normalize before SSR so SSR never renders a value different from boot/refresh JSON.
  */
 export function jsonData<T>(value: T, label = 'state'): T {
+  if (value === undefined || value === null) return null as T;
+  if (typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (Number.isFinite(value)) return value;
+    throw new Error(`Lithono: ${label} must be JSON data`);
+  }
+  if (Array.isArray(value) && value.length === 0) return [] as T;
   const ancestors = new Set<object>();
   function visit(input: unknown, path: string): unknown {
     if (input === undefined || input === null) return null;

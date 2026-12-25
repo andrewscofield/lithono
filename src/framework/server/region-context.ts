@@ -15,8 +15,14 @@ function carrierFor(tag: string, namespace: string): string[] | undefined {
   }
 }
 
+const CARRIER_TAG_RE =
+  /<(?:table|thead|tbody|tfoot|colgroup|tr|select|optgroup|ul|ol|dl|menu|svg|math)\b/i;
+
 export function deliveryContexts(shellBody: string) {
   const contexts = new Map<string, string[]>();
+  if (!shellBody.includes('data-lithono-region') || !CARRIER_TAG_RE.test(shellBody)) {
+    return contexts;
+  }
   function visit(node: DefaultTreeAdapterMap['childNode']) {
     if (!('tagName' in node)) return;
     const name = node.attrs.find(attr => attr.name === 'data-lithono-region')?.value;

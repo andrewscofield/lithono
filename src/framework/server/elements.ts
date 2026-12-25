@@ -43,11 +43,12 @@ export function buildElementRegistry(
   return registry;
 }
 
-export async function registerServerElements(
-  registry: Map<string, ElementModule>
-): Promise<void> {
-  for (const entry of registry.values()) {
-    if (entry.clientOnly) continue;
+const loadedServerElements = new WeakMap<ElementModule, Promise<void>>();
+
+async function loadOneServerElement(entry: ElementModule): Promise<void> {
+  const existing = loadedServerElements.get(entry);
+  if (existing) return existing;
+  const pending = (async () => {
     try {
       await entry.load();
     } catch (error) {
@@ -60,5 +61,42 @@ export async function registerServerElements(
     if (entry.load.tag && !customElements.get(entry.tag)) {
       throw new Error(`Lithono: ${entry.id} did not register configured element <${entry.tag}>.`);
     }
+  })();
+  loadedServerElements.set(entry, pending);
+  return pending;
+}
+
+export async function ensureServerElements(
+  tags: Iterable<string>,
+  registry: Map<string, ElementModule>
+): Promise<boolean> {
+  const queue = [...tags];
+  const seen = new Set<string>();
+  let loadedAny = false;
+  while (queue.length > 0) {
+    const tag = queue.pop()!;
+    if (seen.has(tag)) continue;
+    seen.add(tag);
+    const entry = registry.get(tag);
+    if (entry && !entry.clientOnly && !loadedServerElements.has(entry)) {
+      await loadOneServerElement(entry);
+      loadedAny = true;
+    }
+    const ctor = customElements.get(tag) as { lithonoChildTags?: string[] } | undefined;
+    if (ctor?.lithonoChildTags) {
+      for (const child of ctor.lithonoChildTags) {
+        if (!seen.has(child)) queue.push(child);
+      }
+    }
+  }
+  return loadedAny;
+}
+
+export async function registerServerElements(
+  registry: Map<string, ElementModule>
+): Promise<void> {
+  for (const entry of registry.values()) {
+    if (entry.clientOnly) continue;
+    await loadOneServerElement(entry);
   }
 }

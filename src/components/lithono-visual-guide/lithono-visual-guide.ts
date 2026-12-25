@@ -25,8 +25,6 @@ import {
 } from '@/lib/visual-guide-model.ts';
 
 export default class LithonoVisualGuide extends LithonoElement {
-  static root = 'light' as const;
-
   @property({ type: String, reflect: true }) zoom: VisualZoom = 'blueprint';
   @property({ type: String, attribute: 'focus', reflect: true }) focusRegion: VisualFocus = 'all';
   @property({ type: String, reflect: true }) view: VisualView = 'source';

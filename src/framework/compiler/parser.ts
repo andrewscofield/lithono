@@ -126,6 +126,8 @@ export interface ModuleAnalysis {
   customElementTag: string | null;
   hasCustomElement: boolean;
   hydrate?: boolean;
+  hasHydrateExport: boolean;
+  classHydrateFalse: boolean;
   hasActions: boolean;
   imports: string[];
 }
@@ -233,6 +235,23 @@ export function analyzeModule(code: string, file: string): ModuleAnalysis {
           customElementTag = value.text;
       }
     }
+  let classHydrateFalse = false;
+  if (classNode) {
+    for (const member of classNode.members) {
+      if (
+        ts.isPropertyDeclaration(member) &&
+        hasModifier(member, ts.SyntaxKind.StaticKeyword) &&
+        member.name &&
+        ts.isIdentifier(member.name) &&
+        member.name.text === 'hydrate' &&
+        member.initializer
+      ) {
+        seen.clear();
+        const init = unwrap(member.initializer);
+        if (init?.kind === ts.SyntaxKind.FalseKeyword) classHydrateFalse = true;
+      }
+    }
+  }
   seen.clear();
   const hydrate = exports.get('hydrate');
   const value = hydrate ? unwrap(hydrate) : undefined;
@@ -247,6 +266,8 @@ export function analyzeModule(code: string, file: string): ModuleAnalysis {
         : value?.kind === ts.SyntaxKind.FalseKeyword
           ? false
           : undefined,
+    hasHydrateExport: exportedNames.has('hydrate'),
+    classHydrateFalse,
     hasActions: exportedNames.has('actions'),
     imports,
   };

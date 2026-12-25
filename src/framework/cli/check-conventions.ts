@@ -348,13 +348,20 @@ export function checkProjectConventions(root: string): ConventionWarning[] {
         file: rel,
         rule: 'manual-render-root',
         message:
-          "Avoid overriding createRenderRoot() or custom base classes. Extend LithonoElement with `static root = 'light' as const;`.",
+          "Avoid overriding createRenderRoot() or custom base classes. Extend LithonoElement (Light DOM is the default; set `static root = 'shadow' | 'host'` only when opting out).",
+      });
+    }
+    const extendsLithono = /\bextends\s+(?:LithonoElement|Lithono\s*\()/.test(source);
+    if (extendsLithono && /\bstatic\s+root\b[^=\n]*=\s*['"]light['"]/.test(source)) {
+      warnings.push({
+        file: rel,
+        rule: 'redundant-light-root',
+        message:
+          "Redundant `static root = 'light'` on LithonoElement (Light DOM is already the default). Omit `static root` unless opting into `'shadow'` or `'host'`.",
       });
     }
     const hasSiblingHtml = existsSync(abs.replace(/\.ts$/, '.html'));
-    const isLithonoComponent =
-      hasSiblingHtml ||
-      /\bextends\s+(?:LithonoElement|Lithono\s*\()/.test(source);
+    const isLithonoComponent = hasSiblingHtml || extendsLithono;
     if (
       isLithonoComponent &&
       (/\brender[A-Z]\w*\s*\(/.test(source) || (hasSiblingHtml && /\bhtml\s*`/.test(source)))

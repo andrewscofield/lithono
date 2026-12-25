@@ -96,15 +96,6 @@
           "members": [
             {
               "kind": "field",
-              "name": "root",
-              "static": true,
-              "default": "'light'",
-              "type": {
-                "text": "'light'"
-              }
-            },
-            {
-              "kind": "field",
               "name": "hydrate",
               "type": {
                 "text": "boolean"
@@ -262,15 +253,6 @@
           "members": [
             {
               "kind": "field",
-              "name": "root",
-              "static": true,
-              "default": "'light'",
-              "type": {
-                "text": "'light'"
-              }
-            },
-            {
-              "kind": "field",
               "name": "hydrate",
               "type": {
                 "text": "boolean"
@@ -426,15 +408,6 @@
           "members": [
             {
               "kind": "field",
-              "name": "root",
-              "static": true,
-              "default": "'light'",
-              "type": {
-                "text": "'light'"
-              }
-            },
-            {
-              "kind": "field",
               "name": "count",
               "type": {
                 "text": "number"
@@ -566,15 +539,6 @@
           "description": "",
           "name": "InventoryEditor",
           "members": [
-            {
-              "kind": "field",
-              "name": "root",
-              "static": true,
-              "default": "'light'",
-              "type": {
-                "text": "'light'"
-              }
-            },
             {
               "kind": "field",
               "name": "item",
@@ -734,15 +698,6 @@
           "members": [
             {
               "kind": "field",
-              "name": "root",
-              "static": true,
-              "default": "'light'",
-              "type": {
-                "text": "'light'"
-              }
-            },
-            {
-              "kind": "field",
               "name": "hydrate",
               "type": {
                 "text": "boolean"
@@ -895,15 +850,6 @@
           "members": [
             {
               "kind": "field",
-              "name": "root",
-              "static": true,
-              "default": "'light'",
-              "type": {
-                "text": "'light'"
-              }
-            },
-            {
-              "kind": "field",
               "name": "hydrate",
               "type": {
                 "text": "boolean"
@@ -1011,15 +957,6 @@
           "description": "",
           "name": "LithonoComponentGuide",
           "members": [
-            {
-              "kind": "field",
-              "name": "root",
-              "static": true,
-              "default": "'light'",
-              "type": {
-                "text": "'light'"
-              }
-            },
             {
               "kind": "field",
               "name": "shape",
@@ -1149,15 +1086,6 @@
           "description": "",
           "name": "LithonoVisualFiles",
           "members": [
-            {
-              "kind": "field",
-              "name": "root",
-              "static": true,
-              "default": "'light'",
-              "type": {
-                "text": "'light'"
-              }
-            },
             {
               "kind": "field",
               "name": "files",
@@ -1299,15 +1227,6 @@
           "description": "",
           "name": "LithonoVisualGuide",
           "members": [
-            {
-              "kind": "field",
-              "name": "root",
-              "static": true,
-              "default": "'light'",
-              "type": {
-                "text": "'light'"
-              }
-            },
             {
               "kind": "field",
               "name": "zoom",
@@ -1851,15 +1770,6 @@
           "members": [
             {
               "kind": "field",
-              "name": "root",
-              "static": true,
-              "default": "'light'",
-              "type": {
-                "text": "'light'"
-              }
-            },
-            {
-              "kind": "field",
               "name": "hydrate",
               "type": {
                 "text": "boolean"
@@ -2059,15 +1969,6 @@
           "members": [
             {
               "kind": "field",
-              "name": "root",
-              "static": true,
-              "default": "'light'",
-              "type": {
-                "text": "'light'"
-              }
-            },
-            {
-              "kind": "field",
               "name": "hydrate",
               "type": {
                 "text": "boolean"
@@ -2226,15 +2127,6 @@
           "description": "",
           "name": "TaskCardElement",
           "members": [
-            {
-              "kind": "field",
-              "name": "root",
-              "static": true,
-              "default": "'light'",
-              "type": {
-                "text": "'light'"
-              }
-            },
             {
               "kind": "field",
               "name": "hydrate",

@@ -9,7 +9,6 @@ export type MapPoint = Pick<Property, 'id' | 'address' | 'latitude' | 'longitude
 
 @customElement('property-map')
 export class PropertyMap extends LithonoElement {
-  static root = 'light' as const;
   static hydrate = true;
   @property({ type: Boolean }) active = false;
   @state() private listings: MapPoint[] = [];

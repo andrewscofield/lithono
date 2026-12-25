@@ -23,6 +23,7 @@ Follow these conventions when building or modifying a Lithono application.
 - **Component tag names must be globally unique** across `src/components/**` (enforced by Vite, `lithono check`, and `lithono generate`).
 - Scaffold new components with `pnpm exec lithono generate <tag>` or `pnpm exec lithono generate <folder>/<tag>`.
 - When a component only needs presentation with zero client JS, omit `<tag>.ts` and use an **HTML + CSS Light-DOM component** (`<tag>.html` + `<tag>.css`) referencing attributes via `this.*` (e.g. `${this.label}`). Lithono auto-generates a Light-DOM `LithonoElement` with `static properties` and `static hydrate = false`.
+- When a component only needs browser behavior with no markup (such as a bootstrap or event-bridge element), omit `<tag>.html` and `<tag>.css` and keep just `<tag>.ts` — Lithono still registers the tag from the filename and treats Lit's default `noChange` render as a no-op.
 - **`.html` templates are HTML-first Lit `` html`...` `` template literals** (without the outer `` html`...` `` wrapper):
   - Standard Lit helpers (`html`, `nothing`, `repeat`, `choose`, `join`, `keyed`, `classMap`, `styleMap`, `ifDefined`, `live`, `unsafeHTML`) are auto-imported whenever referenced inside `${...}`.
   - **Guard empty components in `.ts`, not `.html`:** override `shouldRender(): boolean` on `LithonoElement` (e.g. `shouldRender() { return Boolean(this.item); }`) instead of wrapping the entire `.html` template in a conditional.
@@ -34,7 +35,7 @@ Follow these conventions when building or modifying a Lithono application.
 
 ## 3. Light DOM & Base Classes
 
-- Extend `LithonoElement` (or `Lithono(LitElement)`) and set `static root = 'light' as const;`.
+- Extend `LithonoElement` (or `Lithono(LitElement)`). Light DOM (`'light'`) is the default — omit `static root` unless opting into `'shadow'` or `'host'`.
 - **Never invent a custom `View` base class** or manually override `createRenderRoot() { return this; }`.
 
 ## 4. Forms, Modals & Composition

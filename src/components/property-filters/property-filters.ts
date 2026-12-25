@@ -14,7 +14,6 @@ export interface ExplorerData {
 
 @customElement('property-filters')
 export class PropertyFilters extends LithonoElement {
-  static root = 'light' as const;
   static hydrate = true;
   @property({ attribute: false }) data?: ExplorerData;
   @state() private view: 'list' | 'map' | undefined;

@@ -8,6 +8,14 @@ function listSourceFiles(pattern: string): string[] {
     .sort();
 }
 
+export function loadLazyPageModules(): Record<string, () => Promise<Record<string, unknown>>> {
+  const modules: Record<string, () => Promise<Record<string, unknown>>> = {};
+  for (const file of listSourceFiles('src/pages/**/*.ts')) {
+    modules[`/${file}`] = () => import(`/${file}`) as Promise<Record<string, unknown>>;
+  }
+  return modules;
+}
+
 export async function loadPageModules(): Promise<Record<string, { default?: unknown }>> {
   const modules: Record<string, { default?: unknown }> = {};
   for (const file of listSourceFiles('src/pages/**/*.ts')) {

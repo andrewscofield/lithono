@@ -106,22 +106,22 @@ test('cloudflare, vercel, and edge adapters bundle a node-free WinterTC SSR serv
   const root = mkdtempSync(join(tmpdir(), 'lithono-edge-adapter-'));
   const previousCwd = process.cwd();
   try {
-    cpSync(join(fixtureSrc, 'src'), join(root, 'src'), { recursive: true });
-    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'edge-fixture', type: 'module' }));
-    symlinkSync(join(repoRoot, 'node_modules'), join(root, 'node_modules'), 'dir');
-
     for (const [adapterName, adapterCode, expectedMeta] of [
       ['cloudflare', `cloudflare({ name: 'edge-test-worker' })`, 'dist/wrangler.json'],
       ['vercel', `vercel({ runtime: 'edge' })`, 'dist/server/vercel-runtime.json'],
       ['edge', `edge()`, undefined],
     ] as const) {
-      rmSync(join(root, 'dist'), { recursive: true, force: true });
+      const adapterRoot = join(root, adapterName);
+      mkdirSync(adapterRoot, { recursive: true });
+      cpSync(join(fixtureSrc, 'src'), join(adapterRoot, 'src'), { recursive: true });
+      writeFileSync(join(adapterRoot, 'package.json'), JSON.stringify({ name: `edge-fixture-${adapterName}`, type: 'module' }));
+      symlinkSync(join(repoRoot, 'node_modules'), join(adapterRoot, 'node_modules'), 'dir');
       writeFileSync(
-        join(root, 'lithono.config.ts'),
+        join(adapterRoot, 'lithono.config.ts'),
         `import { ${adapterName}, defineConfig } from '${join(repoRoot, 'src/framework/config.ts')}';\n` +
         `export default defineConfig({ inline: 'styles', adapter: ${adapterCode} });\n`
       );
-      process.chdir(root);
+      process.chdir(adapterRoot);
       const configFactory = lithonoViteConfig({ logLevel: 'silent' });
       const resolvedConfig = await configFactory({ command: 'build', mode: 'production' });
       assert.equal(resolvedConfig.environments?.ssr?.resolve?.noExternal, true);
@@ -129,9 +129,9 @@ test('cloudflare, vercel, and edge adapters bundle a node-free WinterTC SSR serv
       await builder.buildApp();
 
       if (expectedMeta) {
-        assert.equal(existsSync(join(root, expectedMeta)), true, `${adapterName} should emit ${expectedMeta}`);
+        assert.equal(existsSync(join(adapterRoot, expectedMeta)), true, `${adapterName} should emit ${expectedMeta}`);
       }
-      const serverBundlePath = join(root, 'dist/server/index.js');
+      const serverBundlePath = join(adapterRoot, 'dist/server/index.js');
       assert.equal(existsSync(serverBundlePath), true, `${adapterName} should emit dist/server/index.js`);
       const serverCode = readFileSync(serverBundlePath, 'utf8');
       assert.doesNotMatch(serverCode, /\bfrom\s+['"]node:(?:fs|path|vm|stream|async_hooks)['"]/);
@@ -139,7 +139,7 @@ test('cloudflare, vercel, and edge adapters bundle a node-free WinterTC SSR serv
       // Each adapter bundle runs in its own isolated runtime; reset the shared
       // process-level custom element registry between sequential bundle imports.
       (globalThis as { customElements?: CustomElementRegistry }).customElements = new CustomElementRegistry();
-      const mod = await import(`${pathToFileURL(serverBundlePath).href}?t=${Date.now()}-${adapterName}`);
+      const mod = await import(pathToFileURL(serverBundlePath).href);
       const app = mod.default as { fetch: (req: Request) => Promise<Response> };
       const staticRes = await app.fetch(new Request('http://edge.test/'));
       assert.equal(staticRes.status, 200);
@@ -153,6 +153,76 @@ test('cloudflare, vercel, and edge adapters bundle a node-free WinterTC SSR serv
       assert.match(interactiveHtml, /Interactive production route/);
       assert.match(interactiveHtml, /<production-counter[^>]*defer-hydration/);
     }
+  } finally {
+    process.chdir(previousCwd);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('production client build prunes hydrate=false pages and HTML-only components while preserving CSS and SSR', async () => {
+  const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+  const fixtureSrc = fileURLToPath(new URL('./phase5-production/', import.meta.url));
+  const root = mkdtempSync(join(tmpdir(), 'lithono-phase5-prune-'));
+  const previousCwd = process.cwd();
+  try {
+    cpSync(join(fixtureSrc, 'src'), join(root, 'src'), { recursive: true });
+    mkdirSync(join(root, 'src/components/static-badge'), { recursive: true });
+    writeFileSync(
+      join(root, 'src/components/static-badge/static-badge.html'),
+      '<span class="badge">${this.label || "SSR"}</span>'
+    );
+    writeFileSync(
+      join(root, 'src/components/static-badge/static-badge.css'),
+      '.badge { font-weight: 700; }'
+    );
+    writeFileSync(
+      join(root, 'src/pages/page.html'),
+      '<h1>Static production route</h1>\n<static-element></static-element>\n<static-badge label="Server Only"></static-badge>\n'
+    );
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'prune-fixture', type: 'module' }));
+    symlinkSync(join(repoRoot, 'node_modules'), join(root, 'node_modules'), 'dir');
+    writeFileSync(
+      join(root, 'lithono.config.ts'),
+      `import { edge, defineConfig } from '${join(repoRoot, 'src/framework/config.ts')}';\n` +
+      `export default defineConfig({ inline: 'styles', adapter: edge() });\n`
+    );
+
+    process.chdir(root);
+    const configFactory = lithonoViteConfig({ logLevel: 'silent' });
+    const resolvedConfig = await configFactory({ command: 'build', mode: 'production' });
+    const builder = await createBuilder(resolvedConfig);
+    await builder.buildApp();
+
+    const manifest = JSON.parse(
+      readFileSync(join(root, 'dist/client/.vite/manifest.json'), 'utf8')
+    ) as Record<string, { file: string }>;
+    const jsFiles = Object.values(manifest)
+      .map((entry) => entry.file)
+      .filter((file) => file.endsWith('.js'));
+    const cssFiles = Object.values(manifest)
+      .map((entry) => entry.file)
+      .filter((file) => file.endsWith('.css'));
+
+    assert.equal(jsFiles.some((file) => file.includes('static-badge')), false, `unexpected static-badge JS: ${jsFiles.join(', ')}`);
+    assert.equal(jsFiles.some((file) => file.includes('static-element')), false, `unexpected static-element JS: ${jsFiles.join(', ')}`);
+    assert.equal(jsFiles.some((file) => /\/page-[^/]+\.js$/.test(file)), false, `unexpected static page JS: ${jsFiles.join(', ')}`);
+    assert.equal(cssFiles.some((file) => file.includes('static-badge')), true, 'static-badge CSS must still be built');
+    assert.equal(jsFiles.some((file) => file.includes('production-counter')), true, 'interactive component JS must still be built');
+
+    const bootstrapFile = jsFiles.find((file) => file.includes('bootstrap'))!;
+    const bootstrapCode = readFileSync(join(root, 'dist/client', bootstrapFile), 'utf8');
+    assert.doesNotMatch(bootstrapCode, /static-badge\.html/);
+    assert.doesNotMatch(bootstrapCode, /static-element\.ts/);
+    assert.doesNotMatch(bootstrapCode, /\/src\/pages\/page\.html/);
+
+    (globalThis as { customElements?: CustomElementRegistry }).customElements = new CustomElementRegistry();
+    const mod = await import(pathToFileURL(join(root, 'dist/server/index.js')).href);
+    const app = mod.default as { fetch: (req: Request) => Promise<Response> };
+    const res = await app.fetch(new Request('http://prune.test/'));
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.match(html, /<static-badge[^>]*>[\s\S]*Server Only[\s\S]*<\/static-badge>/);
+    assert.match(html, /\.badge\s*\{/);
   } finally {
     process.chdir(previousCwd);
     rmSync(root, { recursive: true, force: true });

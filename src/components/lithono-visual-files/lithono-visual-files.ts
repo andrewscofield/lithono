@@ -8,8 +8,6 @@ import type {
 } from '@/lib/visual-guide-model.ts';
 
 export default class LithonoVisualFiles extends LithonoElement {
-  static root = 'light' as const;
-
   @property({ attribute: false }) files: readonly VisualFileSpec[] = [];
   @property({ type: String }) zoom: VisualZoom = 'blueprint';
   @property({ type: String }) layers = 'html,css,ts';

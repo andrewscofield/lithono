@@ -5,7 +5,6 @@ import type { LithonoFormSuccessDetail } from 'lithono/client';
 import type { Item } from '../../server/repositories/inventory.ts';
 @customElement('inventory-editor')
 export class InventoryEditor extends LithonoElement {
-  static root = 'light' as const;
   @property({ attribute: false }) item!: Item;
   @property() destination = '';
   @state() private draft?: { stock: string; threshold: string; version: number; reason: string };

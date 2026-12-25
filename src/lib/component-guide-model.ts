@@ -88,7 +88,6 @@ export const COMPONENT_SHAPES: Record<ComponentShape, ComponentShapeSpec> = {
           "import { LithonoElement } from 'lithono/client';",
           '',
           'export default class StockCounter extends LithonoElement {',
-          "  static root = 'light' as const;",
           '  @property({ type: Number }) stock = 8;',
           '  @state() qty = 1;',
           '  add = () => { this.qty++; };',
@@ -135,7 +134,6 @@ export const COMPONENT_SHAPES: Record<ComponentShape, ComponentShapeSpec> = {
     compiledTitle: 'Resulting Light-DOM Web Component',
     compiledLines: [
       'export default class StockCounter extends LithonoElement {',
-      "  static root = 'light';",
       '  @property({ type: Number }) stock = 8;',
       '  @state() qty = 1;',
       '  add = () => { this.qty++; };',
@@ -179,7 +177,6 @@ export const COMPONENT_SHAPES: Record<ComponentShape, ComponentShapeSpec> = {
           "import { LithonoElement } from 'lithono/client';",
           '',
           'export default class StockCounter extends LithonoElement {',
-          "  static root = 'light' as const;",
           '  @property({ type: Number }) stock = 8;',
           '  @state() qty = 1;',
           '  render() {',
@@ -219,7 +216,6 @@ export const COMPONENT_SHAPES: Record<ComponentShape, ComponentShapeSpec> = {
     compiledTitle: 'Resulting Light-DOM Web Component',
     compiledLines: [
       'export default class StockCounter extends LithonoElement {',
-      "  static root = 'light';",
       '  // ...your exact properties and render() method untouched...',
       '  render() {',
       '    return html`<div class="counter">...</div>`;',
@@ -277,7 +273,7 @@ export const COMPONENT_SHAPES: Record<ComponentShape, ComponentShapeSpec> = {
       },
       {
         title: 'Generate Light-DOM LithonoElement',
-        detail: 'Wraps the template in GeneratedBookBadge extends LithonoElement with static root = "light".',
+        detail: 'Wraps the template in GeneratedBookBadge extends LithonoElement (Light DOM by default).',
         tone: 'auto',
       },
       {
@@ -291,7 +287,6 @@ export const COMPONENT_SHAPES: Record<ComponentShape, ComponentShapeSpec> = {
       'export default class GeneratedBookBadge extends LithonoElement {',
       "  static tagName = 'book-badge';",
       '  static hydrate = false;',
-      "  static root = 'light';",
       '  static properties = { label: { type: String } };',
       "  static lithonoStyles = ['/src/components/ui/book-badge/book-badge.css'];",
       '  static lithonoScope = true;',

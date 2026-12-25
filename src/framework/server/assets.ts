@@ -47,6 +47,20 @@ function assetUrl(file: string): string {
   return file.startsWith('/') ? file : `/${file}`;
 }
 
+const prodAssetCache = new WeakMap<Manifest, Map<string, ResolvedAssets>>();
+const bootstrapCache = new WeakMap<Manifest, ManifestChunk>();
+
+function resolveProdBootstrap(manifest: Manifest): ManifestChunk {
+  const cached = bootstrapCache.get(manifest);
+  if (cached) return cached;
+  const bootstrapChunk =
+    findChunk(manifest, BOOTSTRAP_SRC.replace(/^\//, '')) ??
+    Object.entries(manifest).find(([key]) => /\/client\/bootstrap\.(ts|js)$/.test(key))?.[1];
+  if (!bootstrapChunk) throw new Error('Lithono: missing production bootstrap');
+  bootstrapCache.set(manifest, bootstrapChunk);
+  return bootstrapChunk;
+}
+
 export function resolvePageAssets(
   moduleIds: string[],
   registry: Map<string, ElementModule>,
@@ -67,9 +81,16 @@ export function resolvePageAssets(
   }
 
   const manifest = loadManifest();
+  const cacheKey = `${moduleIds.join('|')}::${extraStyles.join('|')}`;
+  let byKey = prodAssetCache.get(manifest);
+  if (!byKey) {
+    byKey = new Map();
+    prodAssetCache.set(manifest, byKey);
+  }
+  const cached = byKey.get(cacheKey);
+  if (cached) return cached;
 
-  const bootstrapChunk = findChunk(manifest, BOOTSTRAP_SRC.replace(/^\//, '')) ?? Object.entries(manifest).find(([key]) => /\/client\/bootstrap\.(ts|js)$/.test(key))?.[1];
-  if (!bootstrapChunk) throw new Error('Lithono: missing production bootstrap');
+  const bootstrapChunk = resolveProdBootstrap(manifest);
   const bootstrap = assetUrl(bootstrapChunk.file);
 
   const stylesheets = new Set(extraStyles.map((href) => {
@@ -104,11 +125,13 @@ export function resolvePageAssets(
     visit(chunk);
   }
 
-  return {
+  const resolved: ResolvedAssets = {
     bootstrap,
     scripts: [],
     stylesheets: [...stylesheets],
     modulePreloads: [...modulePreloads],
     linkedStylesheets: [...linkedStylesheets],
   };
+  byKey.set(cacheKey, resolved);
+  return resolved;
 }

@@ -13,7 +13,6 @@ export interface TaskCardData {
 
 @customElement('task-card')
 export class TaskCardElement extends LithonoElement {
-  static root = 'light' as const;
   static hydrate = true;
   @property({ attribute: false })
   data: TaskCardData | undefined;

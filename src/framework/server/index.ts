@@ -18,7 +18,12 @@ import type {
 } from '../types.ts';
 import { HttpError } from '../define.ts';
 import { setJsonSchemaProvider } from '../fields.ts';
-import { discoverRoutes, type ResolvedRoute } from './routes.ts';
+import {
+  discoverLazyRoutes,
+  discoverRoutes,
+  resolveLazyRoute,
+  type ResolvedRoute,
+} from './routes.ts';
 import {
   actionFailureResponse,
   dispatchAction,
@@ -29,7 +34,12 @@ import {
   toActionMeta,
   wantsJson,
 } from './actions.ts';
-import { buildElementRegistry, registerServerElements, toPublicModulePath } from './elements.ts';
+import {
+  buildElementRegistry,
+  ensureServerElements,
+  registerServerElements,
+  toPublicModulePath,
+} from './elements.ts';
 import { renderPageTemplate } from './render.ts';
 import { resolvePageAssets } from './assets.ts';
 import { extractRegions, regionFrames, type RegionJob } from './regions.ts';
@@ -37,7 +47,7 @@ import type { RegionFrame } from '../streaming.ts';
 import { streamMediaType } from '../streaming.ts';
 import { escapeHtml } from './document.ts';
 import { frameResponse, streamPageResponse } from './shell.ts';
-import { loadElementModules, loadPageModules } from './discover.ts';
+import * as discover from './discover.ts';
 import { productionDocument } from './production.ts';
 import { jsonData, runWithSsrData } from './ssr-data.ts';
 
@@ -115,6 +125,71 @@ async function handleError(c: Context, error: unknown) {
   console.error(error);
   c.header('X-Content-Type-Options', 'nosniff');
   return c.text('Internal Server Error', 500);
+}
+
+const EMPTY_ACTIONS = Object.freeze({}) as ReturnType<typeof toActionDescriptors>;
+const EMPTY_ACTION_META = Object.freeze({}) as ReturnType<typeof toActionMeta>;
+
+function candidateTagsForRegistry(
+  registry: ReturnType<typeof buildElementRegistry>
+): string[] {
+  const tags: string[] = [];
+  for (const entry of registry.values()) {
+    if (entry.tag.includes('-') && (entry.clientOnly || !customElements.get(entry.tag))) {
+      tags.push(entry.tag);
+    }
+  }
+  return tags;
+}
+
+async function runMiddlewareChain(
+  middlewares: import('hono').MiddlewareHandler[],
+  c: Context,
+  finalHandler: () => Promise<Response>
+): Promise<Response> {
+  if (middlewares.length === 0) return finalHandler();
+  let lastIndex = -1;
+  async function dispatch(index: number): Promise<void> {
+    if (index <= lastIndex) {
+      throw new Error('next() called multiple times');
+    }
+    lastIndex = index;
+    if (index === middlewares.length) {
+      c.res = await finalHandler();
+      return;
+    }
+    const mw = middlewares[index]!;
+    const result = await mw(c, () => dispatch(index + 1));
+    if (result instanceof Response) {
+      c.res = result;
+    }
+  }
+  await dispatch(0);
+  return c.res;
+}
+
+const staticRouteTemplateTags = new WeakMap<ResolvedRoute, string[]>();
+function cachedTemplateTags(route: ResolvedRoute): string[] {
+  const cached = staticRouteTemplateTags.get(route);
+  if (cached) return cached;
+  const tags = collectTemplateTags(route);
+  staticRouteTemplateTags.set(route, tags);
+  return tags;
+}
+
+const lazyRouteCache = new WeakMap<ResolvedRoute, Promise<void>>();
+async function ensureRouteElements(
+  route: ResolvedRoute,
+  registry: ReturnType<typeof buildElementRegistry>,
+  lazyMode: boolean
+): Promise<void> {
+  if (!lazyMode) return;
+  let pending = lazyRouteCache.get(route);
+  if (!pending) {
+    pending = ensureServerElements(cachedTemplateTags(route), registry).then(() => {});
+    lazyRouteCache.set(route, pending);
+  }
+  await pending;
 }
 
 function collectStyles(route: ResolvedRoute, extra?: { tagName: string; lithonoStyles: string[] }[]): string[] {
@@ -265,6 +340,9 @@ async function loadState(
     route.page.loader?.(ctx),
   ]);
   const layoutData = jsonData(loaded.slice(0, -1), 'layout loaders');
+  const actions = route.page.actions
+    ? toActionMeta(route.page.actions, route.page.mcp)
+    : EMPTY_ACTION_META;
   return {
     data: jsonData(extractRegions(loaded.at(-1), route.page.regions, jobs), 'page loader'),
     layoutData,
@@ -281,7 +359,7 @@ async function loadState(
     }),
     params: ctx.params, path: ctx.url.pathname, url: ctx.url.href,
     failure: failure ? jsonData(failure, 'action failure') : null,
-    actions: toActionMeta(route.page.actions, route.page.mcp),
+    actions,
     ...(route.page.mcp !== undefined ? { mcp: route.page.mcp } : {}),
     ...(options.buildId ? { buildId: options.buildId } : {}),
     user,
@@ -331,7 +409,8 @@ async function renderRoute(
   options: LithonoAppOptions,
   failure?: ActionFailureContext,
   status = 200,
-  error?: unknown
+  error?: unknown,
+  lazyElements = false
 ) {
   const ctx = buildRequestContext(c, params, locals, { error, url: failure ? pageUrlForRevalidate(c) : undefined });
   const isRevalidateRequest =
@@ -388,7 +467,9 @@ async function renderRoute(
       })
     : { title: 'Lithono' };
 
-  const actions = toActionDescriptors(ctx.url.pathname, route.page.actions, route.page.mcp);
+  const actions = route.page.actions
+    ? toActionDescriptors(ctx.url.pathname, route.page.actions, route.page.mcp)
+    : EMPTY_ACTIONS;
   const publicData = { user: state.user, session: state.session };
   const template = buildTree(
     route,
@@ -402,18 +483,26 @@ async function renderRoute(
     route.pageElement,
     state.retainedFlags
   );
-  const rendered = await runWithSsrData(
-    {
-      ...state,
-      failure: state.failure ?? undefined,
-      route: route.pattern,
-      pageTag: route.pageElement?.tagName ?? '',
-      layoutTags: route.layouts.map((layout) => layout.element.tagName),
-      hydrate: route.hydrate,
-    },
-    () => renderPageTemplate(template)
+  const ssrState = {
+    ...state,
+    failure: state.failure ?? undefined,
+    route: route.pattern,
+    pageTag: route.pageElement?.tagName ?? '',
+    layoutTags: route.layouts.map((layout) => layout.element.tagName),
+    hydrate: route.hydrate,
+  };
+  let rendered = await runWithSsrData(ssrState, () =>
+    renderPageTemplate(template, { candidateTags: candidateTagsForRegistry(registry) })
   );
-  const elementTags = expandElementTags([...rendered.elements, ...collectTemplateTags(route)]);
+  if (lazyElements) {
+    const newlyLoaded = await ensureServerElements(rendered.elements, registry);
+    if (newlyLoaded) {
+      rendered = await runWithSsrData(ssrState, () =>
+        renderPageTemplate(template, { candidateTags: candidateTagsForRegistry(registry) })
+      );
+    }
+  }
+  const elementTags = expandElementTags([...rendered.elements, ...cachedTemplateTags(route)]);
   for (const tag of elementTags) knownTags.add(tag);
   const styles = collectStyles(
     route,
@@ -538,93 +627,133 @@ export function createLithonoApp(options: LithonoAppOptions = {}) {
       await plugin.configure?.(inner);
     }
 
-    const pageModules = await loadPageModules();
-    const elementModules = loadElementModules();
-    const routes = discoverRoutes(pageModules);
+    const loadLazy = (
+      discover as { loadLazyPageModules?: () => Record<string, () => Promise<import('./routes.ts').GraphModule>> }
+    ).loadLazyPageModules;
+    const elementModules = discover.loadElementModules();
     const registry = buildElementRegistry(elementModules);
-    await registerServerElements(registry);
 
-    inner.notFound(async (c) => {
-      const root = routes.find((route) => route.pattern === '/');
-      if (root?.notFound) {
-        const locals = await collectLocals(c, plugins, options);
-        return renderSpecial(c, root, {}, locals, registry, options, 'notFound', 404);
-      }
-      return c.text('Not Found', 404);
-    });
-    inner.onError((error, c) => handleError(c, error));
+    const handleResolvedRoute = async (
+      c: Context,
+      route: ResolvedRoute,
+      lazyElements: boolean
+    ): Promise<Response> => {
+      const locals = await collectLocals(c, plugins, options);
+      const params = mapParams(c.req.param(), route.paramNames);
+      const method = c.req.method;
+      const actionRequest =
+        (method === 'GET' || method === 'HEAD') && !c.req.url.includes('_action=')
+          ? { name: undefined, bodyConsumed: false }
+          : await readActionRequest(c);
 
-    for (const route of routes) {
-      for (const middleware of route.middlewares) {
-        inner.all(route.honoPath, middleware);
-      }
-      inner.all(route.honoPath, async (c) => {
-        const locals = await collectLocals(c, plugins, options);
-        const params = mapParams(c.req.param(), route.paramNames);
-
-        const actionRequest = await readActionRequest(c);
-
-        try {
-          if (route.resource && !actionRequest.name) {
-            if (c.req.method === 'GET' && route.page.loader) {
-              const ctx = buildRequestContext(c, params, locals);
-              return c.json(await route.page.loader(ctx));
-            }
-            return c.text('Not Found', 404);
+      try {
+        if (route.resource && !actionRequest.name) {
+          if (method === 'GET' && route.page.loader) {
+            const ctx = buildRequestContext(c, params, locals);
+            return c.json(await route.page.loader(ctx));
           }
+          return c.text('Not Found', 404);
+        }
 
-          if (actionRequest.name) {
-            const dispatched = await dispatchAction({
+        if (actionRequest.name) {
+          const dispatched = await dispatchAction({
+            c,
+            actionName: actionRequest.name,
+            actions: route.page.actions,
+            params,
+            locals,
+            request: actionRequest,
+            trustedOrigins: options.trustedOrigins,
+            loaders: async () => {
+              const ctx = buildRequestContext(c, params, locals, { url: pageUrlForRevalidate(c) });
+              const jobs: RegionJob[] = [];
+              const state = await loadState(route, ctx, options, undefined, jobs);
+              const updates = jobs.length ? regionFrames(jobs, c.req.raw.signal, createRegionRenderer(state, registry)) : undefined;
+              return collectRefresh(state, updates);
+            },
+          });
+          if (dispatched.type === 'failure') {
+            if (route.resource || !route.pageElement) {
+              return actionFailureResponse(c, dispatched.failure);
+            }
+            return await renderRoute(
               c,
-              actionName: actionRequest.name,
-              actions: route.page.actions,
+              route,
               params,
               locals,
-              request: actionRequest,
-              trustedOrigins: options.trustedOrigins,
-              loaders: async () => {
-                const ctx = buildRequestContext(c, params, locals, { url: pageUrlForRevalidate(c) });
-                const jobs: RegionJob[] = [];
-                const state = await loadState(route, ctx, options, undefined, jobs);
-                const updates = jobs.length ? regionFrames(jobs, c.req.raw.signal, createRegionRenderer(state, registry)) : undefined;
-                return collectRefresh(state, updates);
-              },
-            });
-            if (dispatched.type === 'failure') {
-              if (route.resource || !route.pageElement) {
-                return actionFailureResponse(c, dispatched.failure);
-              }
-              return await renderRoute(
-                c,
-                route,
-                params,
-                locals,
-                registry,
-                options,
-                dispatched.failure,
-                dispatched.failure.status
-              );
-            }
-            return dispatched.response;
+              registry,
+              options,
+              dispatched.failure,
+              dispatched.failure.status,
+              undefined,
+              lazyElements
+            );
           }
-
-          if (route.resource) {
-            return c.text('Not Found', 404);
-          }
-
-          return await renderRoute(c, route, params, locals, registry, options);
-        } catch (error) {
-          if (error instanceof Response) return error;
-          if (error instanceof HttpError && error.status === 404) {
-            return renderSpecial(c, route, params, locals, registry, options, 'notFound', 404, error);
-          }
-          console.error(`Lithono: ${c.req.method} ${c.req.path} failed`, error);
-          if (route.error) {
-            return renderSpecial(c, route, params, locals, registry, options, 'error', error instanceof HttpError ? error.status : 500, error);
-          }
-          return handleError(c, error);
+          return dispatched.response;
         }
+
+        if (route.resource) {
+          return c.text('Not Found', 404);
+        }
+
+        return await renderRoute(c, route, params, locals, registry, options, undefined, 200, undefined, lazyElements);
+      } catch (error) {
+        if (error instanceof Response) return error;
+        if (error instanceof HttpError && error.status === 404) {
+          return renderSpecial(c, route, params, locals, registry, options, 'notFound', 404, error);
+        }
+        console.error(`Lithono: ${c.req.method} ${c.req.path} failed`, error);
+        if (route.error) {
+          return renderSpecial(c, route, params, locals, registry, options, 'error', error instanceof HttpError ? error.status : 500, error);
+        }
+        return handleError(c, error);
+      }
+    };
+
+    if (typeof loadLazy === 'function') {
+      const lazyRoutes = discoverLazyRoutes(loadLazy());
+      const rootDesc = lazyRoutes.find((route) => route.pattern === '/');
+      inner.notFound(async (c) => {
+        if (rootDesc) {
+          const root = await resolveLazyRoute(rootDesc);
+          if (root.notFound) {
+            await ensureRouteElements(root, registry, true);
+            const locals = await collectLocals(c, plugins, options);
+            return renderSpecial(c, root, {}, locals, registry, options, 'notFound', 404);
+          }
+        }
+        return c.text('Not Found', 404);
       });
+      inner.onError((error, c) => handleError(c, error));
+
+      for (const desc of lazyRoutes) {
+        inner.all(desc.honoPath, async (c) => {
+          const route = await resolveLazyRoute(desc);
+          await ensureRouteElements(route, registry, true);
+          return runMiddlewareChain(route.middlewares, c, () => handleResolvedRoute(c, route, true));
+        });
+      }
+    } else {
+      const pageModules = await discover.loadPageModules();
+      const routes = discoverRoutes(pageModules);
+      await registerServerElements(registry);
+
+      inner.notFound(async (c) => {
+        const root = routes.find((route) => route.pattern === '/');
+        if (root?.notFound) {
+          const locals = await collectLocals(c, plugins, options);
+          return renderSpecial(c, root, {}, locals, registry, options, 'notFound', 404);
+        }
+        return c.text('Not Found', 404);
+      });
+      inner.onError((error, c) => handleError(c, error));
+
+      for (const route of routes) {
+        for (const middleware of route.middlewares) {
+          inner.all(route.honoPath, middleware);
+        }
+        inner.all(route.honoPath, (c) => handleResolvedRoute(c, route, false));
+      }
     }
   })();
 

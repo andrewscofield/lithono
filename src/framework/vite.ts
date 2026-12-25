@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, globSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { resolve, relative, sep } from 'node:path';
+import { basename, dirname, resolve, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { getRequestListener } from '@hono/node-server';
 import {
@@ -29,6 +29,7 @@ import { resolveUiSdkTagEntry, uiSdkElements } from './ui-sdk.ts';
 import { isElementSourceFile, writeEditorMetadata } from './editor/manifest.ts';
 import { ELEMENT_GLOBS, ELEMENT_WATCH_DIRS, tagFromModuleId } from './element-id.ts';
 import { compileComponentRender, compileHtmlModule, isTrioHtml } from './compiler/html.ts';
+import { analyzeModule } from './compiler/parser.ts';
 import { analyzeComponentForHmr, canPatchComponentUpdate, type ComponentHmrSignature } from './compiler/hmr-check.ts';
 import { resolveCssScopeTarget, scopeCssForTarget } from './compiler/css-scope.ts';
 import {
@@ -181,6 +182,50 @@ ${entries.join(',\n')}
 `;
 }
 
+function generatedLazyPageLoader(root: string): string {
+  validatePagesDir(root);
+  const tsFiles = listPageTs(root);
+  const htmlFiles = listPageHtml(root);
+  const entries: string[] = [];
+  for (const file of [...tsFiles, ...htmlFiles].sort()) {
+    entries.push(`  ${JSON.stringify(`/${file}`)}: () => import(${JSON.stringify(toImportPath(root, file))})`);
+  }
+  return `export function loadLazyPageModules() {
+  return {
+${entries.join(',\n')}
+  };
+}
+export async function loadPageModules() {
+  const lazy = loadLazyPageModules();
+  const tsFiles = ${JSON.stringify(tsFiles)};
+  const htmlFiles = ${JSON.stringify(htmlFiles)};
+  const loaded = new Map();
+  await Promise.all(Object.entries(lazy).map(async ([key, load]) => {
+    loaded.set(key, await load());
+  }));
+  const bags = new Map();
+  const add = (key, mod) => {
+    bags.set(key, { ...(bags.get(key) ?? {}), ...mod });
+  };
+  for (const file of tsFiles) {
+    const key = '/' + file;
+    add(key, loaded.get(key));
+  }
+  for (const file of htmlFiles) {
+    const key = '/' + file;
+    const h = loaded.get(key);
+    const meta = { ...h, element: h.default, tagName: h.tagName, lithonoStyles: h.lithonoStyles, lithonoChildTags: h.lithonoChildTags, hydrate: h.hydrate };
+    add(key, meta);
+    const tsRel = file.replace(/\\.html$/, '.ts');
+    if (tsFiles.includes(tsRel)) {
+      add('/' + tsRel, { element: h.default, tagName: h.tagName, lithonoStyles: h.lithonoStyles, lithonoChildTags: h.lithonoChildTags, hydrate: h.hydrate });
+    }
+  }
+  return Object.fromEntries(bags);
+}
+`;
+}
+
 function generatedPageGraph(root: string, exportName: 'loadPageModules' | 'pageModules'): string {
   const body = generatedPageLoader(root);
   if (exportName === 'loadPageModules') return body;
@@ -220,7 +265,63 @@ function getExternalElementEntry(tag: string, config: LithonoConfig, root: strin
   return undefined;
 }
 
-function elementEntries(root: string, config: LithonoConfig, options?: { forServer?: boolean }): string[] {
+function hasDynamicSiblingHydrate(htmlFile: string): boolean {
+  const tsFile = htmlFile.replace(/\.html$/, '.ts');
+  if (!existsSync(tsFile)) return false;
+  const analysis = analyzeModule(readFileSync(tsFile, 'utf8'), tsFile);
+  return analysis.hasHydrateExport && analysis.hydrate === undefined;
+}
+
+function clientElementFiles(root: string): string[] {
+  const files = new Set<string>();
+  for (const pattern of ELEMENT_GLOBS) {
+    for (const file of listFiles(root, pattern)) {
+      const abs = resolve(root, file);
+      const analysis = analyzeModule(readFileSync(abs, 'utf8'), abs);
+      if (!analysis.classHydrateFalse) files.add(file);
+    }
+  }
+  for (const file of listHtmlElementFiles(root)) {
+    const abs = resolve(root, file);
+    if (compileHtmlModule(abs, readFileSync(abs, 'utf8')).hydrate) {
+      files.add(file);
+    }
+  }
+  const pageFiles = listPageHtml(root);
+  const pageHydrate = new Map<string, boolean>();
+  const hydratingPageDirs = new Set<string>();
+  for (const file of pageFiles) {
+    const abs = resolve(root, file);
+    const hydrates =
+      compileHtmlModule(abs, readFileSync(abs, 'utf8')).hydrate || hasDynamicSiblingHydrate(abs);
+    pageHydrate.set(file, hydrates);
+    if (hydrates && basename(file) !== 'layout.html') {
+      hydratingPageDirs.add(dirname(file));
+    }
+  }
+  for (const file of pageFiles) {
+    if (pageHydrate.get(file)) {
+      files.add(file);
+      continue;
+    }
+    if (basename(file) === 'layout.html') {
+      const layoutDir = dirname(file);
+      for (const pageDir of hydratingPageDirs) {
+        if (pageDir === layoutDir || pageDir.startsWith(`${layoutDir}/`)) {
+          files.add(file);
+          break;
+        }
+      }
+    }
+  }
+  return [...files].sort();
+}
+
+function elementEntries(
+  root: string,
+  config: LithonoConfig,
+  options?: { forServer?: boolean; forClientBuild?: boolean }
+): string[] {
   const duplicates = findDuplicateComponentTags(root);
   if (duplicates.length > 0) {
     const details = duplicates
@@ -231,7 +332,9 @@ function elementEntries(root: string, config: LithonoConfig, options?: { forServ
       'Custom element tag names must be globally unique across src/components/.'
     );
   }
-  const files = [...listElementFiles(root), ...listPageHtml(root)];
+  const files = options?.forClientBuild
+    ? clientElementFiles(root)
+    : [...listElementFiles(root), ...listPageHtml(root)];
   const entries = files.map((file) => {
     const spec = toImportPath(root, file);
     return `  ${JSON.stringify(`/${file}`)}: () => import(${JSON.stringify(spec)})`;
@@ -608,7 +711,7 @@ export function lithono(options?: LithonoConfig): Plugin {
       if (this.environment?.name === 'client') {
         throw new Error('Lithono: discover.ts is server-only.');
       }
-      return { code: `${generatedPageLoader(root)}\n${generatedElementLoader(root, elementConfig)}\n`, map: { version: 3, sources: [], names: [], mappings: '' } };
+      return { code: `${generatedLazyPageLoader(root)}\n${generatedElementLoader(root, elementConfig)}\n`, map: { version: 3, sources: [], names: [], mappings: '' } };
     },
     load(id) {
       const environment = this.environment?.name;
@@ -743,7 +846,9 @@ export function lithono(options?: LithonoConfig): Plugin {
       }
 
       if (id === RESOLVED_ELEMENTS) {
-        const entries = elementEntries(root, elementConfig);
+        const entries = elementEntries(root, elementConfig, {
+          forClientBuild: environment === 'client' && this.environment?.config.command === 'build',
+        });
         return `export const elementModules = {\n${entries.join(',\n')}\n};\n`;
       }
 

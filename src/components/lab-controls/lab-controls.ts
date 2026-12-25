@@ -5,7 +5,6 @@ import { labQuery } from '@/lib/lab-query.ts';
 import '@/components/lab-controls/lab-controls.css';
 @customElement('lab-controls')
 export class LabControls extends LithonoElement {
-  static root = 'light' as const;
   static hydrate = true;
   @property() sample = 'first';
   @state() private count = 0;

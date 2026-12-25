@@ -1,10 +1,7 @@
 import { property } from 'lit/decorators.js';
-import { LitElement } from 'lit';
-import { Lithono } from 'lithono/client';
+import { LithonoElement } from 'lithono/client';
 
-export default class __CLASS_NAME__ extends Lithono(LitElement) {
-  static root = 'light' as const;
-
+export default class __CLASS_NAME__ extends LithonoElement {
   @property({ type: String })
   label = 'New component';
 }

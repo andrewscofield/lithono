@@ -41,8 +41,6 @@ test('checkProjectConventions reports zero warnings on an idiomatic Lithono proj
 import { property } from 'lit/decorators.js';
 
 export default class SampleCard extends LithonoElement {
-  static root = 'light' as const;
-
   @property({ type: String }) label = 'Hello';
 }
 `
@@ -154,5 +152,46 @@ export default class CleanCard extends LithonoElement {
     assert.ok(noisyRules.includes('redundant-boolean-condition'));
     assert.ok(noisyRules.includes('prefer-should-render'));
     assert.deepEqual(cleanWarnings, []);
+  });
+});
+
+test('checkProjectConventions flags redundant static root = light on LithonoElement but allows shadow and host', () => {
+  withTempProject((root) => {
+    mkdirSync(join(root, 'src/pages'), { recursive: true });
+    mkdirSync(join(root, 'src/components/redundant-root'), { recursive: true });
+    mkdirSync(join(root, 'src/components/shadow-card'), { recursive: true });
+    mkdirSync(join(root, 'src/components/host-enhancer'), { recursive: true });
+
+    writeFileSync(join(root, 'src/pages/page.html'), '<main><redundant-root></redundant-root></main>');
+    writeFileSync(
+      join(root, 'src/components/redundant-root/redundant-root.ts'),
+      `import { LithonoElement } from 'lithono/client';
+export default class RedundantRoot extends LithonoElement {
+  static root = 'light' as const;
+}
+`
+    );
+    writeFileSync(
+      join(root, 'src/components/shadow-card/shadow-card.ts'),
+      `import { LithonoElement } from 'lithono/client';
+export default class ShadowCard extends LithonoElement {
+  static root = 'shadow' as const;
+}
+`
+    );
+    writeFileSync(
+      join(root, 'src/components/host-enhancer/host-enhancer.ts'),
+      `import { LithonoElement } from 'lithono/client';
+export default class HostEnhancer extends LithonoElement {
+  static root = 'host' as const;
+}
+`
+    );
+
+    const warnings = checkProjectConventions(root);
+    assert.deepEqual(
+      warnings.map((w) => [w.file, w.rule]),
+      [['src/components/redundant-root/redundant-root.ts', 'redundant-light-root']]
+    );
   });
 });

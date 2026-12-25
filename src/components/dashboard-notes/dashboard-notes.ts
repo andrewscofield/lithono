@@ -7,7 +7,6 @@ import './dashboard-notes.css';
 
 @customElement('dashboard-notes')
 export class DashboardNotes extends LithonoElement {
-  static root = 'light' as const;
   static hydrate = true;
   @property({ attribute: false }) project?: Project;
   private dirty = false;

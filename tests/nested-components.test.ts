@@ -58,7 +58,7 @@ test('HTML+CSS-only component in nested folder compiles to Light-DOM LithonoElem
     assert.equal(compiledComp.tagName, 'input-field');
     assert.equal(compiledComp.hydrate, false);
     assert.match(compiledComp.code, /extends LithonoElement/);
-    assert.match(compiledComp.code, /static root = 'light';/);
+    assert.doesNotMatch(compiledComp.code, /static root =/);
     assert.match(compiledComp.code, /label: \{ type: String \}/);
     assert.match(compiledComp.code, /helpText: \{ type: String, attribute: "help-text" \}/);
     assert.match(compiledComp.code, /error: \{ type: String \}/);

@@ -448,3 +448,53 @@ test('request logging respects the logging option', async () => {
     console.log = oldLog;
   }
 });
+
+test('hybrid renderPageTemplate handles sync, async, and textarea templates', async () => {
+  const { renderPageTemplate } = await import('../src/framework/server/render.ts');
+  const syncOut = await renderPageTemplate(html`<p>${'hello'}</p>`, { candidateTags: [] });
+  assert.match(syncOut.chunks[0]!, /hello/);
+  assert.deepEqual(syncOut.elements, []);
+
+  const { until } = await import('lit/directives/until.js');
+  const asyncOut = await renderPageTemplate(html`<p>${until(Promise.resolve('async-ok'), 'loading')}</p>`);
+  assert.match(asyncOut.chunks[0]!, /loading|async-ok/);
+
+  const taOut = await renderPageTemplate(
+    html`<textarea data-lithono-textarea="saved text"></textarea>`,
+    { candidateTags: [] }
+  );
+  assert.match(taOut.chunks[0]!, />saved text<\/textarea>/);
+});
+
+test('deliveryContexts skips parse5 for plain div regions and preserves table/svg carriers', async () => {
+  const { deliveryContexts } = await import('../src/framework/server/region-context.ts');
+  assert.equal(deliveryContexts('<div data-lithono-region="feed"></div>').size, 0);
+  assert.deepEqual(
+    deliveryContexts('<table><tbody data-lithono-region="rows"></tbody></table>').get('rows'),
+    ['table', 'tbody']
+  );
+  assert.deepEqual(
+    deliveryContexts('<svg><g data-lithono-region="marks"></g></svg>').get('marks'),
+    ['svg']
+  );
+});
+
+test('discoverLazyRoutes defers route module execution until resolveLazyRoute is called', async () => {
+  const { discoverLazyRoutes, resolveLazyRoute } = await import('../src/framework/server/routes.ts');
+  const loaded: string[] = [];
+  const descriptors = discoverLazyRoutes({
+    '/src/pages/a/page.ts': async () => {
+      loaded.push('a');
+      return { loader: () => ({ id: 'a' }) };
+    },
+    '/src/pages/b/page.ts': async () => {
+      loaded.push('b');
+      return { loader: () => ({ id: 'b' }) };
+    },
+  });
+  assert.equal(descriptors.length, 2);
+  assert.deepEqual(loaded, [], 'no route module should execute during discovery');
+  const resolvedA = await resolveLazyRoute(descriptors.find((d) => d.pattern === '/a')!);
+  assert.equal(resolvedA.pattern, '/a');
+  assert.deepEqual(loaded, ['a'], 'only requested route module should load');
+});

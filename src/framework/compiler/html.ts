@@ -1147,21 +1147,17 @@ ${loaderKeys.map((key) => `    const ${key} = data[${JSON.stringify(key)}];`).jo
   const childTagsLiteral = JSON.stringify(childTagList);
 
   const componentStatics =
-    kind === 'component'
-      ? `  static root = 'light';\n${
-          thisProps.length > 0
-            ? `  static properties = {\n${thisProps
-                .map((prop) => {
-                  const attr = prop.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`);
-                  const def =
-                    attr !== prop
-                      ? `{ type: String, attribute: ${JSON.stringify(attr)} }`
-                      : '{ type: String }';
-                  return `    ${prop}: ${def},`;
-                })
-                .join('\n')}\n  };\n`
-            : ''
-        }`
+    kind === 'component' && thisProps.length > 0
+      ? `  static properties = {\n${thisProps
+          .map((prop) => {
+            const attr = prop.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`);
+            const def =
+              attr !== prop
+                ? `{ type: String, attribute: ${JSON.stringify(attr)} }`
+                : '{ type: String }';
+            return `    ${prop}: ${def},`;
+          })
+          .join('\n')}\n  };\n`
       : '';
 
   const preamble = `import { ${clientImports.join(', ')} } from 'lithono/client';

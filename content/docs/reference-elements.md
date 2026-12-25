@@ -25,7 +25,7 @@ Import these classes from `lithono/client`. Start with [components and ownership
 
 ## Render roots
 
-`RootKind` is `'light' | 'host' | 'shadow'`.
+`RootKind` is `'light' | 'host' | 'shadow'`. `LithonoElement` and `Lithono(Base)` default to `'light'`, so omit `static root` for light-DOM components and only set `static root = 'shadow' as const` or `static root = 'host' as const` when opting into another root mode.
 
 | Mode | Ownership |
 | --- | --- |

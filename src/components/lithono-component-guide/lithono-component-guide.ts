@@ -9,8 +9,6 @@ import {
 } from '@/lib/component-guide-model.ts';
 
 export default class LithonoComponentGuide extends LithonoElement {
-  static root = 'light' as const;
-
   @property({ type: String, reflect: true }) shape: ComponentShape = 'trio';
   @property({ type: Boolean, reflect: true }) compact = false;
 

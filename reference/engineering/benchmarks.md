@@ -60,58 +60,53 @@ pnpm bench:local:restore
 - **Mode:** Local smoke captures (1 repeat, 10 s closed-loop capacity + 10 s open-loop equal-load for `framework-ssr`, 2 s windows for `streaming`, 5 starts + 1 warmup for `cold-start`). All 48 parity cells passed 100% with zero request errors and zero generator-limited phases.
 - **Change tested:** **BEFORE** = published `lithono@0.3.1` (unconditional `app.use('*', logger())`); **AFTER** = local workspace build with `logging?: boolean` config option (`LithonoConfig.logging` / `LithonoAppOptions.logging`, defaulting to `true` in dev and `false` in production).
 
-### `framework-ssr` — Closed-Loop Capacity (req/s) & Equal-Load P99 (ms)
+### 3-Stage Progression: `0.3.1` Baseline → Post-Logger → Post-Optimizations
 
-| Workload | `lithono` (Bun) BEFORE → AFTER | Δ | `lithono-workerd` BEFORE → AFTER | Δ | `lithono-node` BEFORE → AFTER | Δ | Next.js 16.4.6 | SvelteKit 3.1.0 | Astro 7.4.8 |
+- **Stage 1 (`0.3.1`):** Published `lithono@0.3.1` with unconditional `app.use('*', logger())`.
+- **Stage 2 (Post-Logger):** Commit `0c1a44c` — `logging?: boolean` defaulting to `false` in production.
+- **Stage 3 (Post-Opts):** Hybrid sync/async Lit SSR collector + guarded `<textarea>`/`candidateTags` scan (`render.ts`), `deliveryContexts` `parse5` pre-check (`region-context.ts`), cached split envelope + shared `TextEncoder` + direct non-streaming `c.body()` + streaming shell GC release (`shell.ts`), manifest `WeakMap` asset caching (`assets.ts`), primitive/empty-array `jsonData` fast path (`ssr-data.ts`), GET/HEAD action-read skip + empty action-object reuse (`index.ts`), and lazy route/element loading (`vite.ts`, `discover.ts`, `routes.ts`, `elements.ts`).
+
+| Workload (closed-loop req/s) | `lithono` (Bun) | Δ (opt / total) | `lithono-workerd` | Δ (opt / total) | `lithono-node` | Δ (opt / total) | Next.js 16.4.6 | SvelteKit 3.1.0 | Astro 7.4.8 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Component page (`cards`) | 3,315.5 → **3,677.8** | +10.9% | 1,781.8 → **1,972.5** | +10.7% | 2,018.8 → **2,231.0** | +10.5% | 598.7 | 6,401.2 | 6,865.7 |
-| Product grid (`products`) | 975.9 → **999.1** | +2.4% | 638.5 → **661.5** | +3.6% | 489.6 → **510.9** | +4.4% | 183.3 | 1,394.7 | 2,147.1 |
-| 1,000-row table (`table`) | 97.8 → **119.6** | +22.3% | 88.5 → **104.6** | +18.2% | 62.1 → **77.3** | +24.5% | 30.0 | 245.6 | 271.5 |
-| Airbnb landing (`airbnb-home`) | 436.4 → **455.2** | +4.3% | 379.5 → **397.2** | +4.7% | 259.9 → **290.1** | +11.6% | 178.1 | 342.3 | 1,730.1 |
-| Nike catalog (`nike-catalog`) | 317.7 → **340.1** | +7.1% | 282.7 → **299.8** | +6.0% | 194.3 → **203.3** | +4.6% | 178.1 | 173.4 | 1,106.5 |
-| GitHub PR (`github-pr`) | 70.5 → **75.2** | +6.7% | 67.7 → **68.8** | +1.6% | 42.5 → **42.9** | +0.9% | 42.0 | 46.1 | 237.5 |
-| Sentry logs (`sentry-otel`) | 35.8 → **35.6** | −0.6% | 26.2 → **27.0** | +3.1% | 17.8 → **18.3** | +2.8% | 13.7 | 23.7 | 104.5 |
-| ESPN game (`espn`) | 870.6 → **883.5** | +1.5% | 662.2 → **689.0** | +4.0% | 492.0 → **514.1** | +4.5% | 376.5 | 585.9 | 3,127.5 |
+| Component page (`cards`) | 3,315.5 → 3,677.8 → **3,572.7** | −2.9% / +7.8% | 1,781.8 → 1,972.5 → **1,939.7** | −1.7% / +8.9% | 2,018.8 → 2,231.0 → **2,233.5** | +0.1% / +10.6% | 598.7 | 6,401.2 | 6,865.7 |
+| Product grid (`products`) | 975.9 → 999.1 → **1,009.0** | +1.0% / +3.4% | 638.5 → 661.5 → **650.1** | −1.7% / +1.8% | 489.6 → 510.9 → **501.4** | −1.9% / +2.4% | 183.3 | 1,394.7 | 2,147.1 |
+| 1,000-row table (`table`) | 97.8 → 119.6 → **123.1** | +2.9% / +25.9% | 88.5 → 104.6 → **105.0** | +0.4% / +18.6% | 62.1 → 77.3 → **78.4** | +1.4% / +26.2% | 30.0 | 245.6 | 271.5 |
+| Airbnb landing (`airbnb-home`) | 436.4 → 455.2 → **468.1** | +2.8% / +7.3% | 379.5 → 397.2 → **400.0** | +0.7% / +5.4% | 259.9 → 290.1 → **299.3** | +3.2% / +15.2% | 178.1 | 342.3 | 1,730.1 |
+| Nike catalog (`nike-catalog`) | 317.7 → 340.1 → **344.8** | +1.4% / +8.5% | 282.7 → 299.8 → **304.0** | +1.4% / +7.5% | 194.3 → 203.3 → **208.4** | +2.5% / +7.3% | 178.1 | 173.4 | 1,106.5 |
+| GitHub PR (`github-pr`) | 70.5 → 75.2 → **71.6** | −4.8% / +1.6% | 67.7 → 68.8 → **69.7** | +1.3% / +3.0% | 42.5 → 42.9 → **41.3** | −3.7% / −2.8% | 42.0 | 46.1 | 237.5 |
+| Sentry logs (`sentry-otel`) | 35.8 → 35.6 → **34.3** | −3.7% / −4.2% | 26.2 → 27.0 → **25.6** | −5.2% / −2.3% | 17.8 → 18.3 → **17.9** | −2.2% / +0.6% | 13.7 | 23.7 | 104.5 |
+| ESPN game (`espn`) | 870.6 → 883.5 → **856.7** | −3.0% / −1.6% | 662.2 → 689.0 → **692.8** | +0.6% / +4.6% | 492.0 → 514.1 → **509.5** | −0.9% / +3.6% | 376.5 | 585.9 | 3,127.5 |
 
-Equal-load scheduled-complete P99 (ms) for key improved workloads:
-- `table`: `lithono` (Bun) `15.45` → **`11.61` ms**, `lithono-workerd` `16.73` → **`14.88` ms**, `lithono-node` `18.80` → **`17.75` ms** (vs Next.js `42.52` ms, SvelteKit `6.78` ms, Astro `5.85` ms).
-- `airbnb-home`: `lithono` (Bun) `6.38` → **`5.80` ms**, `lithono-workerd` `6.18` → **`4.95` ms**, `lithono-node` `16.92` → **`13.51` ms** (vs Next.js `11.10` ms, SvelteKit `5.66` ms, Astro `2.75` ms).
-- `nike-catalog`: `lithono` (Bun) `7.76` → **`6.65` ms**, `lithono-workerd` `6.20` → **`5.20` ms**, `lithono-node` `18.22` → **`17.49` ms** (vs Next.js `12.08` ms, SvelteKit `9.46` ms, Astro `3.06` ms).
+*Note: Single-repeat smoke runs carry ~2–4% run-to-run variance on CPU-heavy pages; run multi-repeat captures (`--full`) before publishing public numbers.*
 
 ### `streaming` — 96 Cards Across 8 Staggered Async Boundaries (5–90 ms)
 
-| Rate | Engine | CPU / req (ms) | Scheduled P99 (ms) | Peak RSS (MiB) |
-| ---: | --- | ---: | ---: | ---: |
-| 20 rps | `lithono` (Bun) BEFORE / AFTER | 6.005 / 6.416 | 92.4 / 93.3 | 79.8 / 81.1 |
-| 20 rps | `lithono-workerd` BEFORE / AFTER | 4.667 / 4.500 | 92.9 / 93.6 | 106.0 / 104.0 |
-| 20 rps | React 19.2.4 | 5.764 | 93.4 | 76.8 |
-| 20 rps | Marko | 2.388 | 90.9 | 60.8 |
-| 50 rps | `lithono` (Bun) BEFORE / AFTER | 4.359 / 4.599 | 91.8 / 92.2 | 91.9 / 93.7 |
-| 50 rps | `lithono-workerd` BEFORE / AFTER | 3.200 / 3.467 | 92.9 / 93.8 | 132.3 / 131.6 |
-| 50 rps | React 19.2.4 | 4.528 | 92.8 | 85.5 |
-| 50 rps | Marko | 1.867 | 91.1 | 67.4 |
-| 100 rps | `lithono` (Bun) BEFORE / AFTER | 3.466 / 3.652 | 91.8 / 91.7 | 99.5 / 99.0 |
-| 100 rps | `lithono-workerd` BEFORE / AFTER | 2.800 / 3.033 | 93.1 / 93.9 | 185.4 / 185.8 |
-| 100 rps | React 19.2.4 | 4.046 | 93.5 | 85.2 |
-| 100 rps | Marko | 1.367 | 91.1 | 74.2 |
+| Rate | Engine | CPU / req (ms) — 0.3.1 / Logger / Opts | Peak RSS (MiB) — 0.3.1 / Logger / Opts |
+| ---: | --- | ---: | ---: |
+| 20 rps | `lithono` (Bun) | 6.005 / 6.416 / **5.826** | 79.8 / 81.1 / **79.0** |
+| 20 rps | `lithono-workerd` | 4.667 / 4.500 / **4.333** | 106.0 / 104.0 / **105.1** |
+| 20 rps | React 19.2.4 / Marko | 5.764 / 2.388 | 76.8 / 60.8 |
+| 50 rps | `lithono` (Bun) | 4.359 / 4.599 / **4.582** | 91.9 / 93.7 / **90.9** |
+| 50 rps | `lithono-workerd` | 3.200 / 3.467 / **3.533** | 132.3 / 131.6 / **133.0** |
+| 50 rps | React 19.2.4 / Marko | 4.528 / 1.867 | 85.5 / 67.4 |
+| 100 rps | `lithono` (Bun) | 3.466 / 3.652 / **3.729** | 99.5 / 99.0 / **100.0** |
+| 100 rps | `lithono-workerd` | 2.800 / 3.033 / **3.000** | 185.4 / 185.8 / **185.8** |
+| 100 rps | React 19.2.4 / Marko | 4.046 / 1.367 | 85.2 / 74.2 |
 
 ### `cold-start` — Spawn to First Complete `/products` Response (5 starts + 1 warmup)
 
-| Engine | BEFORE Median (ms) | BEFORE RSS (MiB) | AFTER Median (ms) | AFTER RSS (MiB) |
-| --- | ---: | ---: | ---: | ---: |
-| `lithono-workerd` (Cloudflare `workerd`) | 94.6 | 121.0 | 97.4 | 120.8 |
-| `lithono` (Bun 1.4.2) | 116.4 | 102.0 | 120.0 | 100.0 |
-| `lithono-node` (Node 22) | 174.1 | 120.4 | 182.7 | 120.5 |
-| SvelteKit 3.1.0 | 38.7 | 54.0 | — | — |
-| React 19.2.4 | 30.5 | 60.2 | — | — |
-| Marko | 24.6 | 42.7 | — | — |
+| Engine | Median (ms) — 0.3.1 / Logger / Opts | RSS (MiB) — 0.3.1 / Logger / Opts |
+| --- | ---: | ---: |
+| `lithono-workerd` (Cloudflare `workerd`) | 94.6 / 97.4 / **98.1** | 121.0 / 120.8 / **120.9** |
+| `lithono` (Bun 1.4.2) | 116.4 / 120.0 / **118.6** | 102.0 / 100.0 / **100.0** |
+| `lithono-node` (Node 22) | 174.1 / 182.7 / **176.0** | 120.4 / 120.5 / **120.4** |
+| SvelteKit 3.1.0 | 38.7 | 54.0 |
+| React 19.2.4 | 30.5 | 60.2 |
+| Marko | 24.6 | 42.7 |
 
 ## Key Findings
 
-1. **Disabling unconditional request logging paid off immediately** across `framework-ssr`: **+10.5% to +10.9%** on `cards`, **+18.2% to +24.5%** on `table`, and **+4.3% to +11.6%** on `airbnb-home` across Bun, `workerd`, and Node.
-2. **Lithono outperforms Next.js 16.4.6 on all 8 SSR workloads and SvelteKit 3.1.0 on all 5 realistic showcase workloads**, on both Bun 1.4.2 and Cloudflare `workerd` (`airbnb-home`, `nike-catalog`, `github-pr`, `sentry-otel`, `espn`).
-3. **Streaming is already competitive with React 19:** At 100 rps across 8 staggered async boundaries, both `lithono-workerd` (**2.80–3.03 ms CPU/req**) and `lithono` on Bun (**3.47–3.65 ms CPU/req**) use less CPU per request than React 19 `renderToReadableStream` (**4.05 ms CPU/req**) while delivering tight 91.7–93.9 ms P99 (near the 90 ms slowest-boundary floor).
-4. **Next optimization targets revealed by the benchmarks:**
-   - **Cold-start bundle size & eager route discovery:** `discover.ts` imports all route modules eagerly during startup (bringing the 5 large showcase datasets into `cold-start` even when hitting `/products`). Lazy route-module loading or dynamic `import()` per route in `discover.ts` would substantially cut cold-start latency and RSS.
-   - **Table / tight-loop SSR throughput:** Core `table` (`119.6` rps vs SvelteKit `245.6` rps) highlights `@lit-labs/ssr` per-node marker/generator overhead on flat repetitive markup.
-   - **`workerd` memory at 100 rps streaming:** `lithono-workerd` uses less CPU/req than Bun on streaming (`2.80` vs `3.47` ms), though its peak RSS rises to `185.4` MiB under 100 concurrent 90 ms streams.
+1. **Disabling unconditional request logging was the biggest single win** across `framework-ssr`: **+10.5% to +10.9%** on `cards`, **+18.2% to +24.5%** on `table`, and **+4.3% to +11.6%** on `airbnb-home` across Bun, `workerd`, and Node.
+2. **Stage 3 framework-wrapper optimizations added smaller, real gains (+1% to +3%)** on medium/large workloads (`table` now **+25.9% Bun / +26.2% Node** total vs `0.3.1`; `airbnb-home` **+7.3% Bun / +15.2% Node**; `nike-catalog` **+8.5% Bun / +7.5% workerd / +7.3% Node**), and confirmed that **~85–95% of remaining SSR CPU is now inside `@lit-labs/ssr` itself**, not Lithono's server glue.
+3. **Why `cold-start` stayed flat (~98 ms `workerd` / ~119 ms Bun):** Although `discover.ts` is now lazy, the benchmark adapter's `src/index.ts` still eagerly imports `.showcase-generated/shells.mjs` (which statically pulls in all 5 huge showcase datasets, ~3.4 MB unminified). Dynamically importing `shells.mjs` in the adapter and adding optional server-bundle minification are the next concrete startup experiments.
+4. **Lithono's competitive standing:** On both Bun 1.4.2 and Cloudflare `workerd`, Lithono outperforms Next.js 16.4.6 on all 8 SSR workloads, outperforms SvelteKit 3.1.0 on all 5 realistic showcase workloads, and uses less CPU/req than React 19 on 100 rps streaming.

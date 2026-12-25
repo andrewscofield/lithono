@@ -60,14 +60,56 @@ function headMarkup(
 
 type Updates = ReturnType<typeof regionFrames>;
 
+const TEXT_ENCODER = new TextEncoder();
+
+interface SplitEnvelope {
+  prefix: string;
+  afterBody: string;
+  suffix: string;
+  hasMeta: boolean;
+  metaBefore: string;
+  metaAfter: string;
+}
+
+const ENVELOPE_CACHE_LIMIT = 32;
+const envelopeCache = new Map<string, SplitEnvelope>();
+
+function splitEnvelope(envelope: string, lang: string): SplitEnvelope {
+  const key = `${lang}\0${envelope}`;
+  const cached = envelopeCache.get(key);
+  if (cached) return cached;
+  const withLang = envelope.replaceAll('{{lang}}', escapeHtml(lang));
+  const withHead = withLang.replace('<!--lithono:head-->', '');
+  const bodyAt = withHead.indexOf('<!--lithono:body-->');
+  const rawPrefix = bodyAt === -1 ? withHead : withHead.slice(0, bodyAt);
+  const rest = bodyAt === -1 ? '' : withHead.slice(bodyAt + '<!--lithono:body-->'.length);
+  const dataAt = rest.indexOf('<!--lithono:data-->');
+  const afterBody = dataAt === -1 ? rest : rest.slice(0, dataAt);
+  const suffix = dataAt === -1 ? '' : rest.slice(dataAt + '<!--lithono:data-->'.length);
+  const metaAt = rawPrefix.indexOf('<!--lithono:meta-->');
+  const entry: SplitEnvelope =
+    metaAt === -1
+      ? { prefix: rawPrefix, afterBody, suffix, hasMeta: false, metaBefore: rawPrefix, metaAfter: '' }
+      : {
+          prefix: rawPrefix,
+          afterBody,
+          suffix,
+          hasMeta: true,
+          metaBefore: rawPrefix.slice(0, metaAt),
+          metaAfter: rawPrefix.slice(metaAt + '<!--lithono:meta-->'.length),
+        };
+  if (envelopeCache.size >= ENVELOPE_CACHE_LIMIT) envelopeCache.clear();
+  envelopeCache.set(key, entry);
+  return entry;
+}
+
 function bodyResponse(c: Context, parts: AsyncGenerator<string>, updates?: Updates) {
-  const encoder = new TextEncoder();
   return c.body(new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const result = await parts.next();
         if (result.done) controller.close();
-        else controller.enqueue(encoder.encode(result.value));
+        else controller.enqueue(TEXT_ENCODER.encode(result.value));
       } catch (error) {
         updates?.cancel();
         controller.error(error);
@@ -144,36 +186,33 @@ export function streamPageResponse(
     typeof viewTransitions === 'object' &&
     viewTransitions.enabled !== false &&
     Boolean(viewTransitions.crossDocument);
-  const withLang = envelope.replaceAll('{{lang}}', escapeHtml(lang));
-  const withHead = withLang
-    .replace('<!--lithono:meta-->', headMarkup(meta, documentAssets, inline, crossDocumentViewTransitions))
-    .replace('<!--lithono:head-->', '');
-  const marker = '<!--lithono:body-->';
-  const bodyAt = withHead.indexOf(marker);
-  const prefix = bodyAt === -1 ? withHead : withHead.slice(0, bodyAt);
-  const rest = bodyAt === -1 ? '' : withHead.slice(bodyAt + marker.length);
-  const dataAt = rest.indexOf('<!--lithono:data-->');
-  const afterBody = dataAt === -1 ? rest : rest.slice(0, dataAt);
-  const suffix = dataAt === -1 ? '' : rest.slice(dataAt + '<!--lithono:data-->'.length);
+  const split = splitEnvelope(envelope, lang);
+  const head = headMarkup(meta, documentAssets, inline, crossDocumentViewTransitions);
+  const prefix = split.hasMeta ? split.metaBefore + head + split.metaAfter : split.prefix;
 
-  const scripts = documentDataAndScripts(data, assets, importScript);
-  const shellBody = chunks.join('');
-  const shell = prefix + shellBody + afterBody + (updates ? scripts.replaceAll('<script type="module"', '<script async type="module"') : scripts);
-  if (updates && c.req.header('Accept')?.includes(streamMediaType)) {
-    return frameResponse(c, { shell: shell + suffix }, updates);
+  const scripts = documentDataAndScripts(data, documentAssets, importScript);
+  const shellBody = chunks.length === 1 ? chunks[0]! : chunks.join('');
+  if (!updates) {
+    return c.body(prefix + shellBody + split.afterBody + scripts + split.suffix);
   }
+  const asyncScripts = scripts.replaceAll('<script type="module"', '<script async type="module"');
+  const shell = prefix + shellBody + split.afterBody + asyncScripts;
+  if (c.req.header('Accept')?.includes(streamMediaType)) {
+    return frameResponse(c, { shell: shell + split.suffix }, updates);
+  }
+  const contexts = deliveryContexts(shellBody);
+  const suffix = split.suffix;
+  const streamId = data.streamId!;
+  let firstChunk: string | undefined = shell;
   async function* parts() {
-    yield shell;
-    if (updates) {
-      let contexts: ReturnType<typeof deliveryContexts> | undefined;
-      for await (const frame of updates.frames) {
-        let context: string[] | undefined;
-        if ('html' in frame) {
-          contexts ??= deliveryContexts(shellBody);
-          context = contexts.get(frame.region);
-        }
-        yield documentFrame(data.streamId!, frame, context);
-      }
+    if (firstChunk !== undefined) {
+      const out = firstChunk;
+      firstChunk = undefined;
+      yield out;
+    }
+    for await (const frame of updates!.frames) {
+      const context = 'html' in frame ? contexts.get(frame.region) : undefined;
+      yield documentFrame(streamId, frame, context);
     }
     yield suffix;
   }

@@ -8,7 +8,6 @@ import './dashboard-view.css';
 
 @customElement('dashboard-view')
 export class DashboardView extends LithonoElement {
-  static root = 'light' as const;
   static hydrate = true;
   @property({ attribute: false }) data?: DashboardData;
   @state() private error = '';

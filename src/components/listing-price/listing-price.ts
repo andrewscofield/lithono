@@ -7,7 +7,6 @@ import './listing-price.css';
 
 @customElement('listing-price')
 export class ListingPriceElement extends LithonoElement {
-  static root = 'light' as const;
   static hydrate = true;
   @property({ type: Number })
   price = 0;

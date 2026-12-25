@@ -301,4 +301,205 @@ export function discoverRoutes(modules: Record<string, GraphModule>): ResolvedRo
   return routes.sort(sortRoutes);
 }
 
+export type LazyModuleLoader = () => Promise<GraphModule>;
+
+export interface LazyRouteDescriptor {
+  filePath: string;
+  dir: string;
+  pattern: string;
+  honoPath: string;
+  kind: 'static' | 'dynamic' | 'catchall';
+  paramNames: string[];
+  resource: boolean;
+  tsKey?: string;
+  htmlKey?: string;
+  ancestors: Array<{
+    layoutTsKey?: string;
+    layoutHtmlKey?: string;
+    middlewareKey?: string;
+    notFoundTsKey?: string;
+    notFoundHtmlKey?: string;
+    errorTsKey?: string;
+    errorHtmlKey?: string;
+  }>;
+  loaders: Record<string, LazyModuleLoader>;
+  resolved?: Promise<ResolvedRoute>;
+}
+
+function sortRouteLike<T extends { kind: 'static' | 'dynamic' | 'catchall'; pattern: string }>(
+  a: T,
+  b: T
+): number {
+  const kindRank = { static: 0, dynamic: 1, catchall: 2 };
+  if (kindRank[a.kind] !== kindRank[b.kind]) {
+    return kindRank[a.kind] - kindRank[b.kind];
+  }
+  const aSegs = a.pattern.split('/').filter(Boolean).length;
+  const bSegs = b.pattern.split('/').filter(Boolean).length;
+  if (aSegs !== bSegs) return bSegs - aSegs;
+  return a.pattern.localeCompare(b.pattern);
+}
+
+export function discoverLazyRoutes(
+  loaders: Record<string, LazyModuleLoader>
+): LazyRouteDescriptor[] {
+  const keyByRel = new Map<string, string>();
+  for (const key of Object.keys(loaders)) {
+    keyByRel.set(normalizeGlobKey(key), key);
+  }
+  const pageRels = [...keyByRel.keys()].filter((rel) => {
+    if (!/\.(ts|html)$/.test(rel) || rel.endsWith('.d.ts')) return false;
+    return baseName(rel) === 'page';
+  });
+
+  const seenDirs = new Set<string>();
+  const routes: LazyRouteDescriptor[] = [];
+
+  for (const rel of pageRels) {
+    const dir = dirOf(rel);
+    if (seenDirs.has(dir)) continue;
+    seenDirs.add(dir);
+
+    const tsKey = keyByRel.get(dir ? `${dir}/page.ts` : 'page.ts');
+    const htmlKey = keyByRel.get(dir ? `${dir}/page.html` : 'page.html');
+    const pageFile = tsKey ?? htmlKey ?? rel;
+    const resource = Boolean(tsKey) && !htmlKey;
+    const mapped = fileToRoute(pagesRel(pageFile));
+    const dirs = ancestorDirs(dir ? `${dir}/page.ts` : 'page.ts');
+    const ancestors = dirs.map((ancestor) => {
+      const p = ancestor ? `${ancestor}/` : '';
+      return {
+        layoutTsKey: keyByRel.get(`${p}layout.ts`),
+        layoutHtmlKey: keyByRel.get(`${p}layout.html`),
+        middlewareKey: keyByRel.get(`${p}middleware.ts`),
+        notFoundTsKey: keyByRel.get(`${p}not-found.ts`),
+        notFoundHtmlKey: keyByRel.get(`${p}not-found.html`),
+        errorTsKey: keyByRel.get(`${p}error.ts`),
+        errorHtmlKey: keyByRel.get(`${p}error.html`),
+      };
+    });
+
+    routes.push({
+      filePath: pageFile,
+      dir,
+      ...mapped,
+      resource,
+      tsKey,
+      htmlKey,
+      ancestors,
+      loaders,
+    });
+  }
+
+  return routes.sort(sortRouteLike);
+}
+
+const lazyModuleCache = new WeakMap<LazyModuleLoader, Promise<GraphModule>>();
+
+function loadCached(loader?: LazyModuleLoader): Promise<GraphModule | undefined> {
+  if (!loader) return Promise.resolve(undefined);
+  let pending = lazyModuleCache.get(loader);
+  if (!pending) {
+    pending = loader();
+    lazyModuleCache.set(loader, pending);
+  }
+  return pending;
+}
+
+export function resolveLazyRoute(desc: LazyRouteDescriptor): Promise<ResolvedRoute> {
+  if (desc.resolved) return desc.resolved;
+  desc.resolved = (async () => {
+    const [tsMod, htmlMod, ancestorMods] = await Promise.all([
+      loadCached(desc.tsKey ? desc.loaders[desc.tsKey] : undefined),
+      loadCached(desc.htmlKey ? desc.loaders[desc.htmlKey] : undefined),
+      Promise.all(
+        desc.ancestors.map(async (anc) => ({
+          anc,
+          layoutTs: await loadCached(anc.layoutTsKey ? desc.loaders[anc.layoutTsKey] : undefined),
+          layoutHtml: await loadCached(anc.layoutHtmlKey ? desc.loaders[anc.layoutHtmlKey] : undefined),
+          middleware: await loadCached(anc.middlewareKey ? desc.loaders[anc.middlewareKey] : undefined),
+          notFoundTs: await loadCached(anc.notFoundTsKey ? desc.loaders[anc.notFoundTsKey] : undefined),
+          notFoundHtml: await loadCached(anc.notFoundHtmlKey ? desc.loaders[anc.notFoundHtmlKey] : undefined),
+          errorTs: await loadCached(anc.errorTsKey ? desc.loaders[anc.errorTsKey] : undefined),
+          errorHtml: await loadCached(anc.errorHtmlKey ? desc.loaders[anc.errorHtmlKey] : undefined),
+        }))
+      ),
+    ]);
+
+    const normalizedHtmlMod = htmlMod
+      ? {
+          ...htmlMod,
+          element: (htmlMod.element ?? htmlMod.default) as LithonoElementClass | undefined,
+        }
+      : undefined;
+    const pageMod: GraphModule = { ...(tsMod ?? {}), ...(normalizedHtmlMod ?? {}) };
+    const pageElement = asElement(normalizedHtmlMod ?? pageMod, desc.htmlKey ?? desc.filePath);
+
+    const layouts: ResolvedRoute['layouts'] = [];
+    const middlewares: MiddlewareHandler[] = [];
+    let notFound: ResolvedRoute['notFound'];
+    let error: ResolvedRoute['error'];
+
+    for (const entry of ancestorMods) {
+      const { anc, layoutTs, layoutHtml, middleware } = entry;
+      if (anc.layoutHtmlKey || anc.layoutTsKey) {
+        const merged = { ...(layoutTs ?? {}), ...(layoutHtml ?? {}) };
+        const filePath = anc.layoutHtmlKey ?? anc.layoutTsKey!;
+        const element = asElement(layoutHtml ?? merged, filePath);
+        if (!element) {
+          throw new Error(`Lithono: layout at ${filePath} needs a layout.html`);
+        }
+        layouts.push({ module: asLayout(merged), element, filePath });
+      }
+      if (middleware) middlewares.push(...asMiddleware(middleware));
+    }
+
+    for (const entry of [...ancestorMods].reverse()) {
+      const { anc, notFoundTs, notFoundHtml, errorTs, errorHtml } = entry;
+      if (!notFound && (anc.notFoundHtmlKey || anc.notFoundTsKey)) {
+        const merged = { ...(notFoundTs ?? {}), ...(notFoundHtml ?? {}) };
+        const filePath = anc.notFoundHtmlKey ?? anc.notFoundTsKey!;
+        notFound = {
+          module: asPage(merged),
+          element: asElement(notFoundHtml ?? merged, filePath),
+          filePath,
+        };
+      }
+      if (!error && (anc.errorHtmlKey || anc.errorTsKey)) {
+        const merged = { ...(errorTs ?? {}), ...(errorHtml ?? {}) };
+        const filePath = anc.errorHtmlKey ?? anc.errorTsKey!;
+        error = {
+          module: asPage(merged),
+          element: asElement(errorHtml ?? merged, filePath),
+          filePath,
+        };
+      }
+    }
+
+    const page = asPage(pageMod);
+    if (page.prerender) {
+      throw new Error(`Lithono: prerender at ${desc.filePath} is experimental and unsupported; use Node SSR`);
+    }
+    const hydrate = page.hydrate ?? pageElement?.hydrate ?? Boolean(page.actions);
+
+    return {
+      filePath: desc.filePath,
+      pattern: desc.pattern,
+      honoPath: desc.honoPath,
+      kind: desc.kind,
+      paramNames: desc.paramNames,
+      resource: desc.resource,
+      prerender: false,
+      hydrate,
+      page,
+      pageElement,
+      layouts,
+      middlewares,
+      notFound,
+      error,
+    };
+  })();
+  return desc.resolved;
+}
+
 export { pagesRel, posixPath, isReservedPageBase };
