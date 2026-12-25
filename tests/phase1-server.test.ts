@@ -429,3 +429,22 @@ test('Hono v5 wrapped Response thrown from route middleware is unwrapped and ret
   assert.equal(response.status, 302);
   assert.equal(response.headers.get('Location'), '/login');
 });
+
+test('request logging respects the logging option', async () => {
+  const logs: string[] = [];
+  const oldLog = console.log;
+  console.log = (...args: unknown[]) => {
+    logs.push(args.map(String).join(' '));
+  };
+  try {
+    const quietApp = resource([], { loader: () => ({ ok: true }) }, { logging: false });
+    assert.equal((await quietApp.request('/?quiet=1')).status, 200);
+    assert.equal(logs.length, 0, 'logging: false must suppress HTTP request logs');
+
+    const verboseApp = resource([], { loader: () => ({ ok: true }) }, { logging: true });
+    assert.equal((await verboseApp.request('/?verbose=1')).status, 200);
+    assert.ok(logs.some((line) => line.includes('GET /?verbose=1')), 'logging: true must emit HTTP request logs');
+  } finally {
+    console.log = oldLog;
+  }
+});

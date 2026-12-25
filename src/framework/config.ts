@@ -50,6 +50,8 @@ export interface LithonoConfig {
   viewTransitions?: ViewTransitionsConfig;
   /** Enable in-memory Back/Forward route snapshot cache for instant scroll & state restoration on `popstate`. */
   historyCache?: HistoryCacheConfig;
+  /** Enable per-request HTTP logging middleware (defaults to `true` in development, `false` in production). */
+  logging?: boolean;
   /** WebMCP agent integration defaults */
   webmcp?: WebMcpGlobalConfig;
   /** Custom options passed to Vite (or a function returning Vite config) */

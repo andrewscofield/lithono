@@ -38,7 +38,14 @@
     "release:verify": "pnpm build:packages && pnpm release:check && pnpm test:types && pnpm lint && pnpm check && pnpm test:node && pnpm test:package",
     "release:dry-run": "node tools/release.mjs --dry-run",
     "release:publish": "pnpm release:verify && pnpm --filter lithono publish --access public && pnpm --filter create-lithono publish --access public",
-    "release": "node tools/release.mjs"
+    "release": "node tools/release.mjs",
+    "bench:parity": "node tools/benchmarks/run.mjs ssr --parity-only",
+    "bench:smoke": "node tools/benchmarks/run.mjs all --smoke",
+    "bench:ssr": "node tools/benchmarks/run.mjs ssr",
+    "bench:streaming": "node tools/benchmarks/run.mjs streaming",
+    "bench:cold-start": "node tools/benchmarks/run.mjs cold-start",
+    "bench:local:sync": "node tools/benchmarks/sync-local.mjs",
+    "bench:local:restore": "node tools/benchmarks/sync-local.mjs --restore"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",

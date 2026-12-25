@@ -114,6 +114,7 @@ JavaScript and CSS are not minified. The `styles` CSS policy inlines whole-route
 - [DOM ownership and render-state contract](reference/engineering/phase2-dom-state.md)
 - [Component interoperability](reference/engineering/phase4-components-migration.md)
 - [Production deployment and measured results](reference/engineering/phase5-production.md)
+- [Framework SSR, streaming, and cold-start benchmarks](reference/engineering/benchmarks.md)
 - [Real lists/listings demo migration verification](reference/engineering/demo-app-verification.md)
 
 Web Awesome coverage currently establishes browser-only `wa-button` 3.0.0 registration and interaction. Compatibility is tested per component rather than assumed for every library. Browser gates currently run Chromium; Firefox and WebKit certification remain future work.

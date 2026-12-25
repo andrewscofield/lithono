@@ -60,6 +60,8 @@ export interface LithonoAppOptions {
   inline?: InlinePolicy;
   viewTransitions?: ViewTransitionsConfig;
   historyCache?: HistoryCacheConfig;
+  /** Enable per-request HTTP logging middleware (defaults to `true` in development, `false` in production). */
+  logging?: boolean;
   buildId?: string;
   /** Additional canonical origins accepted by same-origin action checks behind reverse proxies (e.g. `['https://app.example.com']`). */
   trustedOrigins?: string[];
@@ -500,7 +502,6 @@ export function createLithonoApp(options: LithonoAppOptions = {}) {
   const app = new Hono();
   const inner = new Hono();
   const plugins = options.plugins ?? [];
-  app.use('*', logger());
 
   const ready = (async () => {
     setJsonSchemaProvider(options.schema?.toJSONSchema);
@@ -508,6 +509,7 @@ export function createLithonoApp(options: LithonoAppOptions = {}) {
       options.inline === undefined ||
       options.viewTransitions === undefined ||
       options.historyCache === undefined ||
+      options.logging === undefined ||
       options.buildId === undefined
     ) {
       const config = import.meta.env?.DEV ? await (await import('../config.ts')).loadLithonoConfig() : productionDocument;
@@ -518,9 +520,17 @@ export function createLithonoApp(options: LithonoAppOptions = {}) {
       if (options.historyCache === undefined && config.historyCache !== undefined) {
         options.historyCache = config.historyCache;
       }
+      if (options.logging === undefined && config.logging !== undefined) {
+        options.logging = config.logging;
+      }
       if (options.buildId === undefined && productionDocument.buildId) {
         options.buildId = productionDocument.buildId;
       }
+    }
+
+    const enableLogging = options.logging ?? Boolean(import.meta.env?.DEV);
+    if (enableLogging) {
+      inner.use('*', logger());
     }
 
     for (const plugin of plugins) {
