@@ -66,14 +66,21 @@ test('HTML+CSS-only component in nested folder compiles to Light-DOM LithonoElem
     assert.match(compiledComp.code, /\/src\/components\/forms\/input-field\/input-field\.css/);
 
     const pageHtml = join(pageDir, 'page.html');
-    const pageSource = '<form><input-field label="Email" name="email" help-text="Work email"></input-field></form>';
+    const pageSource =
+      '<form><input-field label="Email" name="email" help-text="Work email"></input-field></form>';
     writeFileSync(pageHtml, pageSource);
 
     const compiledPage = compileHtmlModule(pageHtml, pageSource);
     parseModule(compiledPage.code);
     assert.ok(compiledPage.childTags.includes('input-field'));
-    assert.match(compiledPage.code, /import "\/src\/components\/forms\/input-field\/input-field\.html";/);
-    assert.match(compiledPage.code, /<input-field label="Email" name="email" help-text="Work email">\$\{renderLight\(\)\}<\/input-field>/);
+    assert.match(
+      compiledPage.code,
+      /import "\/src\/components\/forms\/input-field\/input-field\.html";/
+    );
+    assert.match(
+      compiledPage.code,
+      /<input-field label="Email" name="email" help-text="Work email">\$\{renderLight\(\)\}<\/input-field>/
+    );
   });
 });
 
@@ -82,7 +89,8 @@ test('HTML+CSS-only component with @click sets hydrate = true', () => {
     const dir = join(root, 'src/components/ui/copy-chip');
     mkdirSync(dir, { recursive: true });
     const htmlFile = join(dir, 'copy-chip.html');
-    const source = '<button @click="${() => navigator.clipboard?.writeText(this.value)}">${this.label}</button>';
+    const source =
+      '<button @click="${() => navigator.clipboard?.writeText(this.value)}">${this.label}</button>';
     writeFileSync(htmlFile, source);
 
     const compiled = compileHtmlModule(htmlFile, source);
@@ -108,7 +116,10 @@ test('nested TS component resolves from page template', () => {
 
     const compiled = compileHtmlModule(pageHtml, pageSource);
     parseModule(compiled.code);
-    assert.match(compiled.code, /import "\/src\/components\/ui\/buttons\/action-btn\/action-btn\.ts";/);
+    assert.match(
+      compiled.code,
+      /import "\/src\/components\/ui\/buttons\/action-btn\/action-btn\.ts";/
+    );
   });
 });
 
@@ -131,7 +142,10 @@ test('legacy bare-identifier HTML+CSS fragment continues to inline for backwards
 
     const compiled = compileHtmlModule(pageHtml, pageSource);
     parseModule(compiled.code);
-    assert.match(compiled.code, /<header class="banner" data-lithono-scope="page-banner"><h1>\$\{"About Us"\}<\/h1><\/header>/);
+    assert.match(
+      compiled.code,
+      /<header class="banner" data-lithono-scope="page-banner"><h1>About Us<\/h1><\/header>/
+    );
     assert.match(compiled.code, /\/src\/components\/partials\/page-banner\/page-banner\.css/);
   });
 });
@@ -147,14 +161,23 @@ test('duplicate component tags fail in compiler, checkProjectConventions, and li
 
     writeFileSync(join(dirA, 'input-field.html'), '<input name="${this.name}" />');
     writeFileSync(join(dirB, 'input-field.html'), '<input name="${this.name}" />');
-    writeFileSync(join(pageDir, 'page.html'), '<main><input-field name="email"></input-field></main>');
+    writeFileSync(
+      join(pageDir, 'page.html'),
+      '<main><input-field name="email"></input-field></main>'
+    );
 
     const dups = findDuplicateComponentTags(root);
     assert.equal(dups.length, 1);
     assert.equal(dups[0]!.tag, 'input-field');
-    assert.deepEqual(dups[0]!.dirs, ['src/components/forms/input-field', 'src/components/ui/input-field']);
+    assert.deepEqual(dups[0]!.dirs, [
+      'src/components/forms/input-field',
+      'src/components/ui/input-field',
+    ]);
 
-    assert.throws(() => findComponentDirForTag(root, 'input-field'), /duplicate component tag "?<input-field>"?/i);
+    assert.throws(
+      () => findComponentDirForTag(root, 'input-field'),
+      /duplicate component tag "?<input-field>"?/i
+    );
 
     const warnings = checkProjectConventions(root);
     assert.ok(warnings.some((w) => w.rule === 'duplicate-component-tag'));

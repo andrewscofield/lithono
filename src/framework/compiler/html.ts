@@ -8,9 +8,11 @@ import { classNameFromTag, kindFromBase, tagFromPageFile, type RouteKindName } f
 import {
   collectLitHelpers,
   collectLoaderKeys,
+  collectReferencedPageScope,
   collectThisProperties,
   extractExpressions,
   LIT_DIRECTIVE_MODULES,
+  PAGE_SCOPE,
 } from './scope.ts';
 import { tagFromModuleId } from '../element-id.ts';
 import { cssPublicPath } from './files.ts';
@@ -43,6 +45,7 @@ import {
 } from './fragments.ts';
 import { ICON_VIRTUAL_PREFIX, resolveIconPath } from './icons.ts';
 import { LITHONO_SCOPE_ATTR } from './css-scope.ts';
+import { getBuildCache } from './build-cache.ts';
 
 type ChildNode = DefaultTreeAdapterMap['childNode'];
 type Element = DefaultTreeAdapterMap['element'];
@@ -56,6 +59,7 @@ export interface CompiledHtml {
   tagName: string;
   hydrate: boolean;
   loaderKeys: string[];
+  clientDataKeys?: string[] | null;
   watchFiles: string[];
   childTags: string[];
   hydrationReasons?: string[];
@@ -68,6 +72,7 @@ interface CompileOptions {
   kind: CompileKind;
   hydrateOverride?: boolean;
   hasActions?: boolean;
+  hasRevalidatingActions?: boolean;
   cssUrl?: string | null;
 }
 
@@ -115,6 +120,8 @@ function isEmpty(el: Element): boolean {
   );
 }
 
+type IslandBindSpec = string | { p: string; d: unknown };
+
 interface TransformContext {
   kind: CompileKind;
   extraExprs: string[];
@@ -128,6 +135,123 @@ interface TransformContext {
   needsRepeat: boolean;
   hasEvents: boolean;
   hasPropertyBindings: boolean;
+  hasNativePropertyBindings: boolean;
+  hasDynamicCustomPropertyBindings: boolean;
+  hasActionFormOrState: boolean;
+  allowIslandBinds: boolean;
+  stampedIslandBinds: boolean;
+  islandDataKeys: Set<string>;
+}
+
+function parseJsonFallbackLiteral(
+  node: ts.Expression
+): { ok: true; value: unknown } | { ok: false } {
+  if (ts.isParenthesizedExpression(node)) return parseJsonFallbackLiteral(node.expression);
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+    return { ok: true, value: node.text };
+  }
+  if (ts.isNumericLiteral(node)) return { ok: true, value: Number(node.text) };
+  if (
+    ts.isPrefixUnaryExpression(node) &&
+    node.operator === ts.SyntaxKind.MinusToken &&
+    ts.isNumericLiteral(node.operand)
+  ) {
+    return { ok: true, value: -Number(node.operand.text) };
+  }
+  if (node.kind === ts.SyntaxKind.TrueKeyword) return { ok: true, value: true };
+  if (node.kind === ts.SyntaxKind.FalseKeyword) return { ok: true, value: false };
+  if (node.kind === ts.SyntaxKind.NullKeyword) return { ok: true, value: null };
+  if (ts.isArrayLiteralExpression(node) && node.elements.length === 0)
+    return { ok: true, value: [] };
+  if (ts.isObjectLiteralExpression(node) && node.properties.length === 0)
+    return { ok: true, value: {} };
+  return { ok: false };
+}
+
+function extractDotChain(node: ts.Expression): string[] | null {
+  if (ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node)) {
+    return extractDotChain(node.expression);
+  }
+  if (ts.isIdentifier(node)) return [node.text];
+  if (ts.isPropertyAccessExpression(node)) {
+    const base = extractDotChain(node.expression);
+    if (!base) return null;
+    return [...base, node.name.text];
+  }
+  if (
+    ts.isElementAccessExpression(node) &&
+    (ts.isStringLiteral(node.argumentExpression) || ts.isNumericLiteral(node.argumentExpression))
+  ) {
+    const base = extractDotChain(node.expression);
+    if (!base) return null;
+    return [...base, node.argumentExpression.text];
+  }
+  return null;
+}
+
+function extractBootDataPath(
+  rawExpr: string,
+  kind: CompileKind,
+  loopVars: Set<string>
+): { spec: IslandBindSpec; dataKey?: string } | null {
+  if (kind !== 'page' && kind !== 'layout') return null;
+  let ast: ts.SourceFile;
+  try {
+    ast = parseModule(`const __e = (${rawExpr}\n);`, 'bind.ts');
+  } catch {
+    return null;
+  }
+  const stmt = ast.statements[0];
+  if (!stmt || !ts.isVariableStatement(stmt)) return null;
+  let expr = stmt.declarationList.declarations[0]?.initializer;
+  if (!expr) return null;
+  while (ts.isParenthesizedExpression(expr)) expr = expr.expression;
+
+  let fallback: { has: boolean; value?: unknown } = { has: false };
+  if (
+    ts.isBinaryExpression(expr) &&
+    expr.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken
+  ) {
+    const parsedRight = parseJsonFallbackLiteral(expr.right);
+    if (!parsedRight.ok) return null;
+    fallback = { has: true, value: parsedRight.value };
+    expr = expr.left;
+  }
+
+  const chain = extractDotChain(expr);
+  if (!chain || chain.length === 0) return null;
+  const root = chain[0]!;
+  if (loopVars.has(root) || root === 'this' || root === 'url' || root === 'children') return null;
+
+  let path: string;
+  let dataKey: string | undefined;
+  if (root === 'data') {
+    if (chain.length < 2) return null;
+    dataKey = chain[1]!;
+    const prefix = kind === 'layout' ? '$layout' : 'data';
+    path = [prefix, ...chain.slice(1)].join('.');
+  } else if (root === 'params' || root === 'actions') {
+    if (chain.length < 2) return null;
+    path = chain.join('.');
+  } else if (!PAGE_SCOPE.has(root)) {
+    dataKey = root;
+    const prefix = kind === 'layout' ? '$layout' : 'data';
+    path = [prefix, ...chain].join('.');
+  } else {
+    return null;
+  }
+
+  return {
+    spec: fallback.has ? { p: path, d: fallback.value } : path,
+    ...(kind === 'page' && dataKey ? { dataKey } : {}),
+  };
+}
+
+function exprReferencesActionState(rawExpr: string): boolean {
+  return (
+    /\bthis\.failure\b/.test(rawExpr) ||
+    /\bactions\.[A-Za-z_$][\w$]*\.(?:error|values|issue)\b/.test(rawExpr)
+  );
 }
 
 const VIRTUAL_TAGS = new Set(['lithono-if', 'lithono-each', 'lithono-icon', 'slot']);
@@ -210,7 +334,10 @@ function extractIconsFromTypeNode(
     if (typeNode.literal.kind === ts.SyntaxKind.NullKeyword) return [];
     return null;
   }
-  if (typeNode.kind === ts.SyntaxKind.UndefinedKeyword || typeNode.kind === ts.SyntaxKind.NullKeyword) {
+  if (
+    typeNode.kind === ts.SyntaxKind.UndefinedKeyword ||
+    typeNode.kind === ts.SyntaxKind.NullKeyword
+  ) {
     return [];
   }
   if (ts.isUnionTypeNode(typeNode)) {
@@ -400,7 +527,9 @@ function stampFragmentScopeMapped(input: MappedText, tagName: string): MappedTex
       if (isTemplate(node)) {
         const offset = node.sourceCodeLocation?.startOffset;
         const directive =
-          offset == null ? undefined : /^<(lithono-if|lithono-each)(?=[\s>])/.exec(source.slice(offset))?.[1];
+          offset == null
+            ? undefined
+            : /^<(lithono-if|lithono-each)(?=[\s>])/.exec(source.slice(offset))?.[1];
         if (directive) walkTopLevel(node.content.childNodes);
         continue;
       }
@@ -410,7 +539,8 @@ function stampFragmentScopeMapped(input: MappedText, tagName: string): MappedTex
       const startTag = node.sourceCodeLocation?.startTag;
       if (!startTag) continue;
       const closeAt = startTag.endOffset - 1;
-      const insertAt = closeAt > startTag.startOffset && source[closeAt - 1] === '/' ? closeAt - 1 : closeAt;
+      const insertAt =
+        closeAt > startTag.startOffset && source[closeAt - 1] === '/' ? closeAt - 1 : closeAt;
       insertions.push(insertAt);
     }
   }
@@ -436,7 +566,8 @@ function transformBody(
   outer?: TransformContext,
   fromFile = '',
   provenance?: MappedText,
-  isNestedTemplate = false
+  isNestedTemplate = false,
+  allowIslandBinds = false
 ): {
   html: string;
   extraExprs: string[];
@@ -448,6 +579,11 @@ function transformBody(
   needsRepeat: boolean;
   hasEvents: boolean;
   hasPropertyBindings: boolean;
+  hasNativePropertyBindings: boolean;
+  hasDynamicCustomPropertyBindings: boolean;
+  hasActionFormOrState: boolean;
+  stampedIslandBinds: boolean;
+  islandDataKeys: Set<string>;
   ms: MagicString;
   mapped: MappedText;
 } {
@@ -464,7 +600,19 @@ function transformBody(
     needsRepeat: false,
     hasEvents: false,
     hasPropertyBindings: false,
+    hasNativePropertyBindings: false,
+    hasDynamicCustomPropertyBindings: false,
+    hasActionFormOrState: false,
+    allowIslandBinds,
+    stampedIslandBinds: false,
+    islandDataKeys: new Set(),
   };
+
+  for (const s of interpolations(source, fromFile || ctx.fromFile)) {
+    if (exprReferencesActionState(s.expression)) {
+      ctx.hasActionFormOrState = true;
+    }
+  }
 
   const input = provenance ?? originalText(source, fromFile || ctx.fromFile);
   const spans = interpolations(source, fromFile || ctx.fromFile);
@@ -473,7 +621,7 @@ function transformBody(
   // Pad the shorter name so original offsets/maps remain exact.
   const masked = maskExpressions(source, fromFile || ctx.fromFile).replace(
     /<(\/?)(lithono-if|lithono-each)(?=[\s>])/g,
-    (_, slash: string, name: string) => `<${slash}${'template'.padEnd(name.length)}`,
+    (_, slash: string, name: string) => `<${slash}${'template'.padEnd(name.length)}`
   );
   const context = parseFragment('<template></template>').childNodes[0] as Template;
   const ast = parseFragment(context, masked, {
@@ -485,7 +633,10 @@ function transformBody(
     for (const node of nodes) {
       if (isTemplate(node)) {
         const offset = node.sourceCodeLocation?.startOffset;
-        const directive = offset == null ? undefined : /^<(lithono-if|lithono-each)(?=[\s>])/.exec(source.slice(offset))?.[1];
+        const directive =
+          offset == null
+            ? undefined
+            : /^<(lithono-if|lithono-each)(?=[\s>])/.exec(source.slice(offset))?.[1];
         if (directive) {
           node.nodeName = directive as 'template';
           node.childNodes = node.content.childNodes;
@@ -506,8 +657,24 @@ function transformBody(
       if (!isElement(node)) continue;
 
       const loc = node.sourceCodeLocation;
-      if (node.attrs.some((attr) => attr.name.startsWith('@') || attr.name === 'data-url-param' || attr.name === 'data-action')) ctx.hasEvents = true;
-      if (node.attrs.some((attr) => attr.name.startsWith('.'))) ctx.hasPropertyBindings = true;
+      if (
+        node.attrs.some(
+          (attr) =>
+            attr.name.startsWith('@') ||
+            attr.name === 'data-url-param' ||
+            attr.name === 'data-action'
+        )
+      )
+        ctx.hasEvents = true;
+      if (node.attrs.some((attr) => attr.name.startsWith('.'))) {
+        ctx.hasPropertyBindings = true;
+        if (!isCustomElementTag(node.nodeName) || VIRTUAL_TAGS.has(node.nodeName)) {
+          ctx.hasNativePropertyBindings = true;
+        }
+      }
+      if (node.nodeName === 'form') {
+        ctx.hasActionFormOrState = true;
+      }
       // HTML must never tokenize JavaScript quotes, angle brackets or whitespace.
       // Recover expression-bearing attribute values from their original spans.
       for (const attr of node.attrs) {
@@ -810,8 +977,9 @@ function transformBody(
       if (node.nodeName === 'textarea' && loc?.startTag && loc.endTag) {
         const start = loc.startTag.endOffset;
         const end = loc.endTag.startOffset;
-        const contentSpans = spans.filter(span => span.start >= start && span.end <= end);
+        const contentSpans = spans.filter((span) => span.start >= start && span.end <= end);
         if (contentSpans.length) {
+          ctx.hasNativePropertyBindings = true;
           const literal = (text: string) => {
             const fragment = parseFragment(`<textarea>_${text}</textarea>`);
             const textarea = fragment.childNodes[0] as DefaultTreeAdapterMap['element'];
@@ -829,10 +997,23 @@ function transformBody(
           const value = `['', ${pieces.join(', ')}].join('')`;
           ctx.extraExprs.push(value);
           ops.push({ start, end, text: '' });
-          ops.push({ start: start - 1, end: start - 1, text: ` data-lithono-textarea=\${${value}} .value=\${${value}}` });
+          ops.push({
+            start: start - 1,
+            end: start - 1,
+            text: ` data-lithono-textarea=\${${value}} .value=\${${value}}`,
+          });
         }
       }
       if (loc?.attrs) {
+        const isIslandCandidate =
+          !isNestedTemplate &&
+          (kind === 'page' || kind === 'layout') &&
+          isCustomElementTag(node.nodeName) &&
+          !VIRTUAL_TAGS.has(node.nodeName) &&
+          !fragment;
+        const elementBindMap: Record<string, IslandBindSpec> = {};
+        const elementDataKeys: string[] = [];
+
         for (const attr of node.attrs) {
           const attrLoc = loc.attrs[attr.name];
           if (!attrLoc) continue;
@@ -841,7 +1022,9 @@ function transformBody(
           const original = source.slice(attrLoc.startOffset, attrLoc.endOffset);
           const eq = original.indexOf('=');
           if (eq === -1) continue;
+          const rawAttrName = original.slice(0, eq).trim();
           const isOptionSelected = attr.name === 'selected' && node.nodeName === 'option';
+          if (isOptionSelected) ctx.hasNativePropertyBindings = true;
           const name = isOptionSelected
             ? '.selected'
             : BOOLEAN_ATTRS.has(attr.name)
@@ -854,15 +1037,74 @@ function transformBody(
           const attrSpans = spans.filter(
             (span) => span.start >= attrLoc.startOffset && span.end <= attrLoc.endOffset
           );
-          if (attrSpans.length !== 1) continue;
+          if (attrSpans.length !== 1) {
+            if (rawAttrName.startsWith('.') && isCustomElementTag(node.nodeName)) {
+              ctx.hasDynamicCustomPropertyBindings = true;
+            }
+            continue;
+          }
+          if (
+            rawAttrName.startsWith('.') &&
+            isCustomElementTag(node.nodeName) &&
+            !VIRTUAL_TAGS.has(node.nodeName)
+          ) {
+            if (!isIslandCandidate) {
+              ctx.hasDynamicCustomPropertyBindings = true;
+            } else {
+              const extracted = extractBootDataPath(attrSpans[0]!.expression, kind, ctx.loopVars);
+              if (extracted) {
+                elementBindMap[rawAttrName.slice(1)] = extracted.spec;
+                if (extracted.dataKey) elementDataKeys.push(extracted.dataKey);
+              } else {
+                ctx.hasDynamicCustomPropertyBindings = true;
+              }
+            }
+          } else if (
+            isIslandCandidate &&
+            kind === 'layout' &&
+            !rawAttrName.startsWith('@') &&
+            !rawAttrName.startsWith('?') &&
+            !BOOLEAN_ATTRS.has(attr.name)
+          ) {
+            const extracted = extractBootDataPath(attrSpans[0]!.expression, kind, ctx.loopVars);
+            if (extracted) {
+              elementBindMap[`@${rawAttrName}`] = extracted.spec;
+            }
+          }
           ops.push({
             start: attrLoc.startOffset,
             end: attrLoc.endOffset,
             text: `${name}=${value}`,
-            mapped: isOptionSelected ? generatedText(`${name}=${value}`) : joinText(
-              generatedText(`${name}=`),
-              sliceText(input, attrSpans[0]!.start, attrSpans.at(-1)!.end)
-            ),
+            mapped: isOptionSelected
+              ? generatedText(`${name}=${value}`)
+              : joinText(
+                  generatedText(`${name}=`),
+                  sliceText(input, attrSpans[0]!.start, attrSpans.at(-1)!.end)
+                ),
+          });
+        }
+
+        if (
+          ctx.allowIslandBinds &&
+          isIslandCandidate &&
+          loc.startTag &&
+          Object.keys(elementBindMap).length > 0
+        ) {
+          const endTagChar = source[loc.startTag.endOffset - 1];
+          const slashBefore = source[loc.startTag.endOffset - 2] === '/';
+          const insertOffset =
+            endTagChar === '>'
+              ? loc.startTag.endOffset - (slashBefore ? 2 : 1)
+              : loc.startTag.endOffset;
+          for (const key of elementDataKeys) ctx.islandDataKeys.add(key);
+          ctx.stampedIslandBinds = true;
+          const encoded = JSON.stringify(elementBindMap)
+            .replaceAll('&', '&amp;')
+            .replaceAll("'", '&#39;');
+          ops.push({
+            start: insertOffset,
+            end: insertOffset,
+            text: ` data-lithono-bind='${encoded}'`,
           });
         }
       }
@@ -999,19 +1241,29 @@ function transformBody(
     needsRepeat: ctx.needsRepeat,
     hasEvents: ctx.hasEvents,
     hasPropertyBindings: ctx.hasPropertyBindings,
+    hasNativePropertyBindings: ctx.hasNativePropertyBindings,
+    hasDynamicCustomPropertyBindings: ctx.hasDynamicCustomPropertyBindings,
+    hasActionFormOrState: ctx.hasActionFormOrState,
+    stampedIslandBinds: ctx.stampedIslandBinds,
+    islandDataKeys: ctx.islandDataKeys,
     ms,
     mapped,
   };
 }
 
-function siblingTsHydrate(file: string): { hydrate?: boolean; hasActions: boolean } {
+function siblingTsHydrate(file: string): {
+  hydrate?: boolean;
+  hasActions: boolean;
+  hasRevalidatingActions: boolean;
+} {
   const tsFile = file.replace(/\.html$/, '.ts');
-  if (!existsSync(tsFile)) return { hasActions: false };
+  if (!existsSync(tsFile)) return { hasActions: false, hasRevalidatingActions: false };
   const src = readFileSync(tsFile, 'utf8');
-  const { hydrate, hasActions } = analyzeModule(src, tsFile);
+  const { hydrate, hasActions, hasRevalidatingActions } = analyzeModule(src, tsFile);
   return {
     hydrate,
     hasActions,
+    hasRevalidatingActions,
   };
 }
 
@@ -1020,6 +1272,18 @@ function siblingCssHref(file: string): string | null {
 }
 
 export function compileHtmlModule(file: string, source: string, kind?: CompileKind): CompiledHtml {
+  const root = projectRootFromFile(file);
+  const buildCache = getBuildCache(root);
+  const cacheKey = buildCache ? `${file}\0${kind ?? ''}\0${source}` : '';
+  const cached = buildCache?.compiledHtml.get(cacheKey);
+  if (cached) return cached;
+
+  const result = compileHtmlModuleUncached(file, source, kind);
+  buildCache?.compiledHtml.set(cacheKey, result);
+  return result;
+}
+
+function compileHtmlModuleUncached(file: string, source: string, kind?: CompileKind): CompiledHtml {
   if (isHtmlCssFragment(file)) {
     const tagName = tagFromModuleId(file);
     assertFragmentExpressions(source, file);
@@ -1052,12 +1316,16 @@ export function compileHtmlModule(file: string, source: string, kind?: CompileKi
   const base = basename(file, '.html');
   const resolvedKind: CompileKind =
     kind ?? kindFromBase(base) ?? (file.includes('/src/components/') ? 'component' : 'page');
-  const fromTs = resolvedKind === 'component' ? { hasActions: false } : siblingTsHydrate(file);
+  const fromTs =
+    resolvedKind === 'component'
+      ? { hasActions: false, hasRevalidatingActions: false }
+      : siblingTsHydrate(file);
   return compileHtml(source, {
     file,
     kind: resolvedKind,
     hydrateOverride: fromTs.hydrate,
     hasActions: fromTs.hasActions,
+    hasRevalidatingActions: fromTs.hasRevalidatingActions,
     cssUrl: siblingCssHref(file),
   });
 }
@@ -1078,6 +1346,34 @@ export function compileHtml(source: string, options: CompileOptions): CompiledHt
 
 function compileHtmlInternal(source: string, options: CompileOptions): CompiledHtml {
   const { file, kind } = options;
+  const allowInitialIslandBinds =
+    (kind === 'page' || kind === 'layout') && options.hydrateOverride !== true;
+  let transformed = transformBody(
+    source,
+    kind,
+    undefined,
+    file,
+    undefined,
+    false,
+    allowInitialIslandBinds
+  );
+  const eventBindings = transformed.hasEvents;
+  const hasRevalidatingActions = options.hasRevalidatingActions ?? Boolean(options.hasActions);
+  const earlyScope =
+    kind === 'component' ? new Set<string>() : collectReferencedPageScope(transformed.html);
+  const needsActionHydration =
+    hasRevalidatingActions && (transformed.hasActionFormOrState || earlyScope.has('actions'));
+  const needsPropertyHydration =
+    kind === 'component'
+      ? transformed.hasPropertyBindings
+      : transformed.hasNativePropertyBindings || transformed.hasDynamicCustomPropertyBindings;
+  const compilerHydrate = eventBindings || needsPropertyHydration || needsActionHydration;
+  const hydrate = options.hydrateOverride ?? compilerHydrate;
+
+  if (hydrate && transformed.stampedIslandBinds) {
+    transformed = transformBody(source, kind, undefined, file, undefined, false, false);
+  }
+
   const {
     html: body,
     fragmentStyles,
@@ -1085,18 +1381,19 @@ function compileHtmlInternal(source: string, options: CompileOptions): CompiledH
     childTags,
     icons,
     needsRepeat,
-    hasEvents,
-    hasPropertyBindings,
+    islandDataKeys,
     ms,
     mapped,
-  } = transformBody(source, kind, undefined, file);
+  } = transformed;
   const iconIdents = new Set(icons.values());
   const loaderKeys = (kind === 'component' ? [] : collectLoaderKeys(body)).filter(
     (key) => !iconIdents.has(key)
   );
-  const eventBindings = hasEvents;
-  const compilerHydrate = eventBindings || hasPropertyBindings || Boolean(options.hasActions);
-  const hydrate = options.hydrateOverride ?? compilerHydrate;
+  const referencedScope =
+    kind === 'component' ? new Set<string>() : collectReferencedPageScope(body);
+  const clientDataKeys: string[] | null =
+    kind === 'page' && !hydrate ? [...islandDataKeys].sort() : null;
+
   const tagName = kind === 'component' ? tagFromModuleId(file) : tagFromPageFile(file, kind);
   const className = `Generated${classNameFromTag(tagName) || 'Element'}`;
   const baseClass =
@@ -1105,7 +1402,8 @@ function compileHtmlInternal(source: string, options: CompileOptions): CompiledH
 
   const helpers = collectLitHelpers(body);
   const needsNothing = helpers.core.has('nothing');
-  const needsNoChange = kind === 'layout' || helpers.core.has('noChange');
+  const needsNoChange =
+    (kind === 'layout' && referencedScope.has('children')) || helpers.core.has('noChange');
   const needsRenderLight = helpers.core.has('renderLight');
   const directives = new Set(helpers.directives);
   if (needsRepeat) directives.add('repeat');
@@ -1119,14 +1417,25 @@ function compileHtmlInternal(source: string, options: CompileOptions): CompiledH
     'redefineCustomElement',
   ];
 
-  const scopePrelude =
-    kind === 'component'
-      ? ''
-      : `    const params = this.params;
-    const url = this.pageUrl;
-${kind === 'layout' ? '    const children = this.pageChildren ?? noChange;\n' : '    const actions = this.actionMap;\n'}    const data = this.data ?? {};
-${loaderKeys.map((key) => `    const ${key} = data[${JSON.stringify(key)}];`).join('\n')}
-`;
+  const scopeLines: string[] = [];
+  if (kind !== 'component') {
+    if (referencedScope.has('params')) scopeLines.push('    const params = this.params;');
+    if (referencedScope.has('url')) scopeLines.push('    const url = this.pageUrl;');
+    if (kind === 'layout') {
+      if (referencedScope.has('children')) {
+        scopeLines.push('    const children = this.pageChildren ?? noChange;');
+      }
+    } else if (referencedScope.has('actions')) {
+      scopeLines.push('    const actions = this.actionMap;');
+    }
+    if (referencedScope.has('data') || loaderKeys.length > 0) {
+      scopeLines.push('    const data = this.data ?? {};');
+    }
+    for (const key of loaderKeys) {
+      scopeLines.push(`    const ${key} = data[${JSON.stringify(key)}];`);
+    }
+  }
+  const scopePrelude = scopeLines.length > 0 ? `${scopeLines.join('\n')}\n` : '';
 
   const cssHref = options.cssUrl;
   const hasOwnCss = Boolean(cssHref) && kind !== 'layout';
@@ -1137,11 +1446,11 @@ ${loaderKeys.map((key) => `    const ${key} = data[${JSON.stringify(key)}];`).jo
   const childImportSpecs = childTagList
     .map((tag) => resolveElementImport(tag, file))
     .filter((spec): spec is string => Boolean(spec));
-  const childImports = childImportSpecs
-    .map((spec) => `import ${JSON.stringify(spec)};`)
-    .join('\n');
+  const childImports = childImportSpecs.map((spec) => `import ${JSON.stringify(spec)};`).join('\n');
   const iconImports = [...icons.entries()]
-    .map(([name, ident]) => `import ${ident} from ${JSON.stringify(`${ICON_VIRTUAL_PREFIX}${name}`)};`)
+    .map(
+      ([name, ident]) => `import ${ident} from ${JSON.stringify(`${ICON_VIRTUAL_PREFIX}${name}`)};`
+    )
     .join('\n');
   const extraImports = [childImports, iconImports].filter(Boolean).join('\n');
   const childTagsLiteral = JSON.stringify(childTagList);
@@ -1160,6 +1469,13 @@ ${loaderKeys.map((key) => `    const ${key} = data[${JSON.stringify(key)}];`).jo
           .join('\n')}\n  };\n`
       : '';
 
+  const clientDataKeysExport =
+    kind === 'page'
+      ? `export const lithonoClientDataKeys = ${JSON.stringify(clientDataKeys)};\n`
+      : '';
+  const clientDataKeysStatic =
+    kind === 'page' ? `  static lithonoClientDataKeys = lithonoClientDataKeys;\n` : '';
+
   const preamble = `import { ${clientImports.join(', ')} } from 'lithono/client';
 ${extraImports ? `${extraImports}\n` : ''}
 export const tagName = ${JSON.stringify(tagName)};
@@ -1167,14 +1483,14 @@ export const hydrate = ${hydrate ? 'true' : 'false'};
 export const lithonoStyles = ${stylesLiteral};
 export const lithonoScope = ${hasOwnCss ? 'true' : 'false'};
 export const lithonoChildTags = ${childTagsLiteral};
-
+${clientDataKeysExport}
 export default class ${className} extends ${baseClass} {
   static tagName = tagName;
   static hydrate = hydrate;
   static lithonoStyles = lithonoStyles;
   static lithonoScope = lithonoScope;
   static lithonoChildTags = lithonoChildTags;
-${componentStatics}
+${clientDataKeysStatic}${componentStatics}
   render() {
 ${kind === 'component' ? '' : scopePrelude}    return html\``;
 
@@ -1195,6 +1511,7 @@ redefineCustomElement(tagName, ${className});
     tagName,
     hydrate,
     loaderKeys,
+    clientDataKeys,
     watchFiles: [
       ...watchFiles,
       file,
@@ -1206,8 +1523,8 @@ redefineCustomElement(tagName, ${className});
         ? [`explicit hydrate = ${options.hydrateOverride}`]
         : [
             ...(eventBindings ? ['event bindings'] : []),
-            ...(hasPropertyBindings ? ['property bindings'] : []),
-            ...(options.hasActions ? ['exported actions'] : []),
+            ...(needsPropertyHydration ? ['property bindings'] : []),
+            ...(needsActionHydration ? ['exported actions'] : []),
             ...(!compilerHydrate ? ['static template'] : []),
           ],
     registration: { kind: 'redefineCustomElement', tagName, className },
@@ -1245,11 +1562,7 @@ export function compileComponentRender(
     mapped,
   } = transformBody(source, 'component', undefined, file);
   const helpers = collectLitHelpers(body);
-  const coreLit = [
-    'html',
-    'nothing',
-    ...(helpers.core.has('noChange') ? ['noChange'] : []),
-  ];
+  const coreLit = ['html', 'nothing', ...(helpers.core.has('noChange') ? ['noChange'] : [])];
   const needsRenderLight = helpers.core.has('renderLight');
   const directives = new Set(helpers.directives);
   if (needsRepeat) directives.add('repeat');
@@ -1279,11 +1592,7 @@ export function compileComponentRender(
   return {
     imports,
     renderMethod: `${renderPrefix}${body}\`; }`,
-    mappedRender: joinText(
-      generatedText(renderPrefix),
-      mapped,
-      generatedText('`; }')
-    ),
+    mappedRender: joinText(generatedText(renderPrefix), mapped, generatedText('`; }')),
     childTags: childTagList,
     fragmentStyles: [...fragmentStyles],
   };

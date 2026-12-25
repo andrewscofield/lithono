@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import MagicString from 'magic-string';
 import ts from 'typescript-parser';
 import { compileComponentRender } from './html.ts';
+import { getBuildCache } from './build-cache.ts';
+import { projectRootFromFile } from './fragments.ts';
 import { cssPublicPath } from './files.ts';
 import { tagFromModuleId } from '../element-id.ts';
 import { analyzeModule, diagnostic, parseModule } from './parser.ts';
@@ -16,6 +18,20 @@ import {
 
 /** Map-bearing API for transform consumers; the legacy string API remains compatible. */
 export function injectComponentTrioResult(
+  file: string,
+  code: string
+): { code: string; map: object } | null {
+  const buildCache = getBuildCache(projectRootFromFile(file));
+  const cacheKey = buildCache ? `${file}\0${code}` : '';
+  if (buildCache && buildCache.injectedTrio.has(cacheKey)) {
+    return buildCache.injectedTrio.get(cacheKey) ?? null;
+  }
+  const result = injectComponentTrioUncached(file, code);
+  buildCache?.injectedTrio.set(cacheKey, result);
+  return result;
+}
+
+function injectComponentTrioUncached(
   file: string,
   code: string
 ): { code: string; map: object } | null {
@@ -95,6 +111,9 @@ export function injectComponentTrioResult(
     const styles = [...new Set([...(href ? [href] : []), ...fragmentStyles])];
     if (styles.length) footer.push(`${className}.lithonoStyles = ${JSON.stringify(styles)};`);
     if (hasCss) footer.push(`${className}.lithonoScope = true;`);
+  }
+  if (analysis.usesPageData && className) {
+    footer.push(`${className}.lithonoUsesPageData = true;`);
   }
   if (!analysis.hasCustomElement && className && analysis.classNode && expectedTag.includes('-')) {
     addImport(`import { defineFromFilename } from 'lithono/client';`);

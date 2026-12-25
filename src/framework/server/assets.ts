@@ -1,4 +1,4 @@
-import { productionDocument } from './production.ts';
+import { productionDocument, resolveProductionStyle } from './production.ts';
 import { toPublicModulePath, type ElementModule } from './elements.ts';
 
 const BOOTSTRAP_SRC = '/@lithono/bootstrap';
@@ -29,7 +29,8 @@ function isDev(): boolean {
 }
 
 function loadManifest(): Manifest {
-  if (!Object.keys(productionDocument.manifest).length) throw new Error('Lithono: missing build-time client manifest');
+  if (!Object.keys(productionDocument.manifest).length)
+    throw new Error('Lithono: missing build-time client manifest');
   return productionDocument.manifest;
 }
 
@@ -73,10 +74,12 @@ export function resolvePageAssets(
       stylesheets: extraStyles,
       // HTML imports resolve through Vite's virtual compiler IDs, not file URLs.
       // The bootstrap's literal import map loads them using Vite's own URLs.
-      modulePreloads: moduleIds.filter(id => !id.endsWith('.html')).map((id) => {
-        const entry = registry.get(id);
-        return toPublicModulePath(entry?.id ?? id);
-      }),
+      modulePreloads: moduleIds
+        .filter((id) => !id.endsWith('.html'))
+        .map((id) => {
+          const entry = registry.get(id);
+          return toPublicModulePath(entry?.id ?? id);
+        }),
     };
   }
 
@@ -93,11 +96,13 @@ export function resolvePageAssets(
   const bootstrapChunk = resolveProdBootstrap(manifest);
   const bootstrap = assetUrl(bootstrapChunk.file);
 
-  const stylesheets = new Set(extraStyles.map((href) => {
-    const style = productionDocument.styles[href];
-    if (!style) throw new Error(`Lithono: stylesheet was not built: ${href}`);
-    return style.href;
-  }));
+  const stylesheets = new Set(
+    extraStyles.map((href) => {
+      const style = resolveProductionStyle(href);
+      if (!style) throw new Error(`Lithono: stylesheet was not built: ${href}`);
+      return style.href;
+    })
+  );
   const modulePreloads = new Set<string>();
   const linkedStylesheets = new Set<string>();
   const visited = new Set<string>();

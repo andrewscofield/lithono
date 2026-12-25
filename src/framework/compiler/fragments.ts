@@ -8,6 +8,7 @@ import type { ExternalElementConfig } from '../config.ts';
 import { resolveUiSdkTagEntry } from '../ui-sdk.ts';
 import { extractExpressions } from './scope.ts';
 import { isHtmlOnlyElementSource } from './css-scope.ts';
+import { getBuildCache, type ComponentTagIndex } from './build-cache.ts';
 import { diagnostic, interpolations } from './parser.ts';
 import {
   generatedText,
@@ -35,7 +36,10 @@ export function projectRootFromFile(file: string): string {
 
 const COMPONENT_SCRIPT_EXTS = ['ts', 'js', 'mjs', 'client.ts', 'client.js', 'client.mjs'] as const;
 
-export function findDuplicateComponentTags(root: string): Array<{ tag: string; dirs: string[] }> {
+function buildComponentTagIndex(root: string): ComponentTagIndex {
+  const cached = getBuildCache(root)?.tagIndex;
+  if (cached) return cached;
+
   const dirsByTag = new Map<string, Set<string>>();
   for (const rel of globSync('src/components/**/*.{ts,js,mjs,html}', { cwd: root })) {
     const posix = rel.replaceAll('\\', '/');
@@ -49,16 +53,44 @@ export function findDuplicateComponentTags(root: string): Array<{ tag: string; d
     set.add(dir);
     dirsByTag.set(base, set);
   }
+
+  const normalized = new Map<string, string[]>();
   const duplicates: Array<{ tag: string; dirs: string[] }> = [];
   for (const [tag, dirs] of dirsByTag.entries()) {
-    if (dirs.size > 1) {
-      duplicates.push({ tag, dirs: [...dirs].sort() });
+    const sorted = [...dirs].sort();
+    normalized.set(tag, sorted);
+    if (sorted.length > 1) {
+      duplicates.push({ tag, dirs: sorted });
     }
   }
-  return duplicates.sort((a, b) => a.tag.localeCompare(b.tag));
+  duplicates.sort((a, b) => a.tag.localeCompare(b.tag));
+
+  const index: ComponentTagIndex = { dirsByTag: normalized, duplicates };
+  const buildCache = getBuildCache(root);
+  if (buildCache) buildCache.tagIndex = index;
+  return index;
+}
+
+export function findDuplicateComponentTags(root: string): Array<{ tag: string; dirs: string[] }> {
+  return buildComponentTagIndex(root).duplicates;
 }
 
 export function findComponentDirForTag(root: string, tag: string): string | null {
+  const buildCache = getBuildCache(root);
+  if (buildCache) {
+    const matches = buildComponentTagIndex(root).dirsByTag.get(tag.toLowerCase());
+    if (matches && matches.length > 1) {
+      throw new Error(
+        `Lithono: duplicate component tag "<${tag}>" found in ${matches.join(', ')}. Component tag names must be unique across src/components/.`
+      );
+    }
+    if (matches && matches.length === 1) {
+      return join(root, matches[0]!);
+    }
+    const direct = join(root, 'src/components', tag);
+    return existsSync(direct) ? direct : null;
+  }
+
   const direct = join(root, 'src/components', tag);
   const matches = new Set<string>();
   for (const rel of globSync(`src/components/**/${tag}/${tag}.{ts,js,mjs,html}`, { cwd: root })) {
@@ -94,9 +126,18 @@ export function isHtmlOnlyElement(file: string): boolean {
   const posix = file.replaceAll('\\', '/').split('?')[0] ?? file;
   if (!posix.endsWith('.html') || !posix.includes('/src/components/')) return false;
   const resolved = existsSync(posix) ? posix : join(process.cwd(), posix.replace(/^\//, ''));
-  if (!existsSync(resolved) || hasSiblingScript(resolved)) return false;
+  const root = projectRootFromFile(resolved);
+  const buildCache = getBuildCache(root);
+  const cached = buildCache?.htmlOnlyByFile.get(resolved);
+  if (cached !== undefined) return cached;
+  if (!existsSync(resolved) || hasSiblingScript(resolved)) {
+    buildCache?.htmlOnlyByFile.set(resolved, false);
+    return false;
+  }
   const source = readFileSync(resolved, 'utf8');
-  return isHtmlOnlyElementSource(source);
+  const result = isHtmlOnlyElementSource(source);
+  buildCache?.htmlOnlyByFile.set(resolved, result);
+  return result;
 }
 
 export function isHtmlCssFragment(file: string): boolean {
@@ -112,7 +153,10 @@ const FRAMEWORK_ELEMENT_DIRS = ['src/framework/animate/elements'] as const;
 const externalElements = new Map<string, Record<string, ExternalElementConfig>>();
 
 /** Vite installs the explicit mapping for this project before compiling templates. */
-export function setExternalElements(root: string, elements: Record<string, ExternalElementConfig>): void {
+export function setExternalElements(
+  root: string,
+  elements: Record<string, ExternalElementConfig>
+): void {
   externalElements.set(root.replaceAll('\\', '/'), elements);
 }
 
@@ -130,7 +174,10 @@ function hasExternalTag(root: string, tag: string): boolean {
   const map = externalElements.get(root);
   if (!map) return false;
   if (map[tag]) return true;
-  if (tag.startsWith('ui-') && Object.values(map).some((entry) => entry.import.startsWith('@ui-sdk/web/'))) {
+  if (
+    tag.startsWith('ui-') &&
+    Object.values(map).some((entry) => entry.import.startsWith('@ui-sdk/web/'))
+  ) {
     return Boolean(resolveUiSdkTagEntry(tag));
   }
   return false;
@@ -144,7 +191,8 @@ export function resolveElementImport(tag: string, fromFile: string): string | nu
   // Do not inject an eager external import into a server template.
   if (hasExternalTag(root, tag)) return null;
   const componentTs = componentModule(root, tag);
-  if (componentTs) return /\.client\.(ts|js|mjs)$/.test(componentTs) ? null : toPublicModulePath(componentTs);
+  if (componentTs)
+    return /\.client\.(ts|js|mjs)$/.test(componentTs) ? null : toPublicModulePath(componentTs);
   const dir = findComponentDirForTag(root, tag);
   if (dir) {
     const htmlFile = join(dir, `${tag}.html`);
@@ -272,6 +320,19 @@ export function rewriteFragmentBindings(
   ).text;
 }
 
+function escapeStaticFragmentText(text: string, inQuotedAttr: boolean): string {
+  const escaped = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  return inQuotedAttr ? escaped.replaceAll('"', '&quot;').replaceAll("'", '&#39;') : escaped;
+}
+
+function isInsideUnquotedAttribute(before: string): boolean {
+  const lastLt = before.lastIndexOf('<');
+  const lastGt = before.lastIndexOf('>');
+  if (lastLt <= lastGt) return false;
+  const tagChunk = before.slice(lastLt);
+  return /=\s*$/.test(tagChunk);
+}
+
 export function rewriteFragmentMapped(
   input: MappedText,
   bindings: Map<string, string>,
@@ -282,15 +343,35 @@ export function rewriteFragmentMapped(
   const parts: MappedText[] = [];
   let i = 0;
   for (const span of interpolations(source)) {
+    const before = source.slice(0, span.start);
     parts.push(sliceText(input, i, span.start));
     const trimmed = span.expression.trim();
     if (trimmed === 'children') {
       parts.push(children);
     } else if (bindings.has(trimmed)) {
+      const rawBinding = bindings.get(trimmed)!;
+      if (
+        !bindingMappings.has(trimmed) &&
+        rawBinding.startsWith('"') &&
+        rawBinding.endsWith('"') &&
+        !isInsideUnquotedAttribute(before)
+      ) {
+        try {
+          const strValue = JSON.parse(rawBinding) as string;
+          const lastLt = before.lastIndexOf('<');
+          const lastGt = before.lastIndexOf('>');
+          const inAttr = lastLt > lastGt;
+          parts.push(generatedText(escapeStaticFragmentText(strValue, inAttr)));
+          i = span.end;
+          continue;
+        } catch {
+          // fall back to expression wrapper
+        }
+      }
       parts.push(
         joinText(
           generatedText('${'),
-          bindingMappings.get(trimmed) ?? generatedText(bindings.get(trimmed)!),
+          bindingMappings.get(trimmed) ?? generatedText(rawBinding),
           generatedText('}')
         )
       );

@@ -38,7 +38,8 @@ export class LithonoLayout extends Lithono(LitElement) {
   }
 
   override connectedCallback() {
-    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') this.applyBootData();
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function')
+      this.applyBootData();
     super.connectedCallback();
     this.#uiBridgeCleanup ??= attachUiDeclarativeBridge(this);
     this.setAttribute('data-lithono-layout', '');
@@ -55,14 +56,23 @@ export class LithonoLayout extends Lithono(LitElement) {
   get pageUrl(): URL {
     if (this.url instanceof URL) return this.url;
     if (typeof this.url === 'string' && this.url) {
-      return new URL(this.url, typeof window === 'undefined' ? 'http://lithono.local' : window.location.origin);
+      return new URL(
+        this.url,
+        typeof window === 'undefined' ? 'http://lithono.local' : window.location.origin
+      );
     }
-    return new URL(this.path || '/', typeof window === 'undefined' ? 'http://lithono.local' : window.location.origin);
+    return new URL(
+      this.path || '/',
+      typeof window === 'undefined' ? 'http://lithono.local' : window.location.origin
+    );
   }
 
   applyBootData() {
     const boot = getLithonoData();
-    this.data = boot.layouts?.find((layout) => layout.id === this.layoutId)?.data;
+    const index = boot.layouts?.findIndex((layout) => layout.id === this.layoutId) ?? -1;
+    const entry = index >= 0 ? boot.layouts?.[index] : undefined;
+    this.data =
+      entry?.data !== undefined ? entry.data : index >= 0 ? boot.layoutData?.[index] : undefined;
     this.params = boot.params;
     this.path = boot.path;
     this.url = boot.url;

@@ -62,8 +62,7 @@ type NavigationApiLike = {
 type ViewTransitionDocument = Document & {
   startViewTransition?: (
     callbackOrOptions:
-      | (() => void | Promise<void>)
-      | { update: () => void | Promise<void>; types?: string[] }
+      (() => void | Promise<void>) | { update: () => void | Promise<void>; types?: string[] }
   ) => ViewTransition;
 };
 
@@ -115,9 +114,11 @@ export async function navigate(href: string, options: NavigateOptions = {}): Pro
 
 function computeAuthKey(user: LithonoData['user'] | null | undefined, session: unknown): string {
   const userId = user?.id ?? '';
-  const sessionObj = session && typeof session === 'object' ? (session as Record<string, unknown>) : null;
+  const sessionObj =
+    session && typeof session === 'object' ? (session as Record<string, unknown>) : null;
   const sessionId = typeof sessionObj?.id === 'string' ? sessionObj.id : '';
-  const impersonatedBy = typeof sessionObj?.impersonatedBy === 'string' ? sessionObj.impersonatedBy : '';
+  const impersonatedBy =
+    typeof sessionObj?.impersonatedBy === 'string' ? sessionObj.impersonatedBy : '';
   return `${userId}:${sessionId}:${impersonatedBy}`;
 }
 
@@ -196,7 +197,8 @@ function resolveViewTransition(
   samePage: boolean,
   directionType: string
 ): { enabled: boolean; types: string[] } {
-  const globalEnabled = config === true || (typeof config === 'object' && config !== null && config.enabled !== false);
+  const globalEnabled =
+    config === true || (typeof config === 'object' && config !== null && config.enabled !== false);
   const globalSamePage = typeof config === 'object' && config !== null && Boolean(config.samePage);
   const globalTypes =
     typeof config === 'object' && config !== null && Array.isArray(config.types)
@@ -221,7 +223,10 @@ function resolveViewTransition(
 }
 
 function prefersReducedMotion(): boolean {
-  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return (
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
 }
 
 function waitForStylesheet(link: HTMLLinkElement, timeoutMs = 1500): Promise<void> {
@@ -249,6 +254,10 @@ function mergeRouteStylesheets(nextHead: HTMLHeadElement): Promise<void>[] {
     const href = style.getAttribute('href');
     const cssHref = style.getAttribute('data-lithono-css-href');
     if (cssHref) {
+      const existingLink = [...document.head.querySelectorAll('link[rel="stylesheet"]')].find(
+        (el) => el.getAttribute('href') === cssHref
+      );
+      if (existingLink) continue;
       const existingCss = [...document.head.querySelectorAll('style[data-lithono-css-href]')].find(
         (el) => el.getAttribute('data-lithono-css-href') === cssHref
       );
@@ -258,13 +267,25 @@ function mergeRouteStylesheets(nextHead: HTMLHeadElement): Promise<void>[] {
         }
         continue;
       }
+    } else if (style instanceof HTMLStyleElement && style.hasAttribute('data-lithono-css')) {
+      const existingBundle = document.head.querySelector(
+        'style[data-lithono-css]:not([data-lithono-css-href])'
+      );
+      if (existingBundle) {
+        if (existingBundle.textContent !== style.textContent) {
+          existingBundle.textContent = style.textContent;
+        }
+        continue;
+      }
     }
     if (
       ![...document.head.querySelectorAll('style, link[rel="stylesheet"]')].some((existing) =>
         href
-          ? existing.getAttribute('href') === href
+          ? existing.getAttribute('href') === href ||
+            existing.getAttribute('data-lithono-css-href') === href
           : cssHref
-            ? existing.getAttribute('data-lithono-css-href') === cssHref
+            ? existing.getAttribute('data-lithono-css-href') === cssHref ||
+              existing.getAttribute('href') === cssHref
             : existing.textContent === style.textContent
       )
     ) {
@@ -416,7 +437,9 @@ export function startRouter(enhance: () => void): void {
             hashId = destinationHash.slice(1);
           }
         }
-        const target = hashId ? document.getElementById(hashId) : document.getElementById('main-content');
+        const target = hashId
+          ? document.getElementById(hashId)
+          : document.getElementById('main-content');
         target?.focus({ preventScroll: true });
         if (destinationHash) {
           target?.scrollIntoView();
@@ -432,7 +455,12 @@ export function startRouter(enhance: () => void): void {
       transitionConfig: ViewTransitionsConfig | undefined,
       performDomSwap: (usingViewTransition: boolean) => void | Promise<void>
     ): Promise<() => void> => {
-      const resolved = resolveViewTransition(transitionConfig, options.viewTransition, samePage, directionType);
+      const resolved = resolveViewTransition(
+        transitionConfig,
+        options.viewTransition,
+        samePage,
+        directionType
+      );
       const baseDetail: LithonoTransitionEventDetail = {
         from: fromHref,
         to: toHref,
@@ -442,7 +470,9 @@ export function startRouter(enhance: () => void): void {
         triggerElement: options.triggerElement ?? null,
       };
 
-      document.dispatchEvent(new CustomEvent<LithonoTransitionEventDetail>('lithono:before-swap', { detail: baseDetail }));
+      document.dispatchEvent(
+        new CustomEvent<LithonoTransitionEventDetail>('lithono:before-swap', { detail: baseDetail })
+      );
 
       const doc = document as ViewTransitionDocument;
       const canTransition =
@@ -455,7 +485,11 @@ export function startRouter(enhance: () => void): void {
 
       if (!canTransition) {
         await performDomSwap(false);
-        document.dispatchEvent(new CustomEvent<LithonoTransitionEventDetail>('lithono:after-swap', { detail: baseDetail }));
+        document.dispatchEvent(
+          new CustomEvent<LithonoTransitionEventDetail>('lithono:after-swap', {
+            detail: baseDetail,
+          })
+        );
         return () => {
           document.dispatchEvent(
             new CustomEvent<LithonoTransitionEventDetail>('lithono:transition-finished', {
@@ -472,7 +506,9 @@ export function startRouter(enhance: () => void): void {
         updateInvoked = true;
         await performDomSwap(true);
         document.dispatchEvent(
-          new CustomEvent<LithonoTransitionEventDetail>('lithono:after-swap', { detail: transitionDetail })
+          new CustomEvent<LithonoTransitionEventDetail>('lithono:after-swap', {
+            detail: transitionDetail,
+          })
         );
       };
 
@@ -516,17 +552,19 @@ export function startRouter(enhance: () => void): void {
         () => true
       );
 
-      void Promise.all([readySettled, finishedSettled, afterNavigation]).then(([readySkipped, finishedFailed]) => {
-        if (activeTransition === transition) {
-          activeTransition = undefined;
-          delete document.documentElement.dataset.lithonoTransition;
+      void Promise.all([readySettled, finishedSettled, afterNavigation]).then(
+        ([readySkipped, finishedFailed]) => {
+          if (activeTransition === transition) {
+            activeTransition = undefined;
+            delete document.documentElement.dataset.lithonoTransition;
+          }
+          document.dispatchEvent(
+            new CustomEvent<LithonoTransitionEventDetail>('lithono:transition-finished', {
+              detail: { ...transitionDetail, transition, skipped: readySkipped || finishedFailed },
+            })
+          );
         }
-        document.dispatchEvent(
-          new CustomEvent<LithonoTransitionEventDetail>('lithono:transition-finished', {
-            detail: { ...transitionDetail, transition, skipped: readySkipped || finishedFailed },
-          })
-        );
-      });
+      );
 
       try {
         await transition.updateCallbackDone;
@@ -623,22 +661,36 @@ export function startRouter(enhance: () => void): void {
         return;
       }
       let finalizeTransition: () => void;
-      if (samePage && (isStreamResponse(response) || response.headers.get('Content-Type')?.includes('application/json'))) {
+      if (
+        samePage &&
+        (isStreamResponse(response) ||
+          response.headers.get('Content-Type')?.includes('application/json'))
+      ) {
         const commit = await readRefresh(response, url.href, stateRequest);
         if (request !== generation || !isStateRequestCurrent(stateRequest)) return;
         let ranScrollInTransition = false;
-        finalizeTransition = await executeSwap(url.href, previous.viewTransitions, async (usingViewTransition) => {
-          if (!options.popstate) history[options.replace ? 'replaceState' : 'pushState'](history.state, '', url);
-          commit();
-          if (usingViewTransition) {
-            const hosts = [...document.querySelectorAll('[data-lithono-layout], [data-lithono-page]')];
-            await Promise.all(
-              hosts.map((host) => (host as HTMLElement & { updateComplete?: Promise<unknown> }).updateComplete)
-            );
-            applyScroll(url.hash, false);
-            ranScrollInTransition = true;
+        finalizeTransition = await executeSwap(
+          url.href,
+          previous.viewTransitions,
+          async (usingViewTransition) => {
+            if (!options.popstate)
+              history[options.replace ? 'replaceState' : 'pushState'](history.state, '', url);
+            commit();
+            if (usingViewTransition) {
+              const hosts = [
+                ...document.querySelectorAll('[data-lithono-layout], [data-lithono-page]'),
+              ];
+              await Promise.all(
+                hosts.map(
+                  (host) =>
+                    (host as HTMLElement & { updateComplete?: Promise<unknown> }).updateComplete
+                )
+              );
+              applyScroll(url.hash, false);
+              ranScrollInTransition = true;
+            }
           }
-        });
+        );
         if (!ranScrollInTransition) {
           applyScroll(url.hash, true);
         }
@@ -676,26 +728,38 @@ export function startRouter(enhance: () => void): void {
         }
 
         if (Array.isArray(data.layouts)) {
-          data.layouts = data.layouts.map((entry) => {
-            if (!entry.retained) return entry;
-            const prev = previous.layouts?.find((l) => l.id === entry.id);
-            let mergedData = prev?.data;
+          const incomingLayoutData = Array.isArray(data.layoutData) ? [...data.layoutData] : [];
+          data.layouts = data.layouts.map((entry, idx) => {
+            if (!entry.retained) return { id: entry.id };
+            const prevIdx = previous.layouts?.findIndex((l) => l.id === entry.id) ?? -1;
+            const prev = prevIdx >= 0 ? previous.layouts?.[prevIdx] : undefined;
+            const prevData =
+              prev?.data !== undefined
+                ? prev.data
+                : prevIdx >= 0
+                  ? previous.layoutData?.[prevIdx]
+                  : undefined;
+            let mergedData = prevData;
             if (
               entry.patch &&
-              prev?.data &&
-              typeof prev.data === 'object' &&
-              !Array.isArray(prev.data) &&
+              prevData &&
+              typeof prevData === 'object' &&
+              !Array.isArray(prevData) &&
               entry.data &&
               typeof entry.data === 'object' &&
               !Array.isArray(entry.data)
             ) {
-              mergedData = { ...(prev.data as Record<string, unknown>), ...(entry.data as Record<string, unknown>) };
+              mergedData = {
+                ...(prevData as Record<string, unknown>),
+                ...(entry.data as Record<string, unknown>),
+              };
             } else if (entry.patch && entry.data !== undefined) {
               mergedData = entry.data;
             }
-            return { id: entry.id, data: mergedData };
+            incomingLayoutData[idx] = mergedData;
+            return { id: entry.id };
           });
-          data.layoutData = data.layouts.map((l) => l.data);
+          data.layoutData = incomingLayoutData;
         }
         const currentLayouts = [...document.querySelectorAll('[data-lithono-layout-id]')];
         const nextLayouts = [...next.querySelectorAll('[data-lithono-layout-id]')];
@@ -704,7 +768,12 @@ export function startRouter(enhance: () => void): void {
           common < currentLayouts.length &&
           common < nextLayouts.length &&
           currentLayouts[common]!.getAttribute('data-lithono-layout-id') ===
-            nextLayouts[common]!.getAttribute('data-lithono-layout-id')
+            nextLayouts[common]!.getAttribute('data-lithono-layout-id') &&
+          Boolean(
+            nextLayouts[common]!.localName === 'div' ||
+            data.layouts?.[common]?.retained ||
+            customElements.get(currentLayouts[common]!.localName)
+          )
         ) {
           common++;
         }
@@ -732,17 +801,24 @@ export function startRouter(enhance: () => void): void {
           async (usingViewTransition) => {
             const pendingStyles = mergeRouteStylesheets(next.head);
             if (!options.popstate) {
-              history[options.replace ? 'replaceState' : 'pushState'](history.state, '', destination);
+              history[options.replace ? 'replaceState' : 'pushState'](
+                history.state,
+                '',
+                destination
+              );
             }
             setLithonoData(data, stateRequest);
             const fragment = document.createElement('template');
             // setHTMLUnsafe parses declarative shadow roots before custom elements upgrade.
             const container = document.createElement('div');
-            if (typeof container.setHTMLUnsafe === 'function') container.setHTMLUnsafe(newOutlet.outerHTML);
+            if (typeof container.setHTMLUnsafe === 'function')
+              container.setHTMLUnsafe(newOutlet.outerHTML);
             else {
               fragment.innerHTML = newOutlet.outerHTML;
               container.append(fragment.content);
-              for (const template of container.querySelectorAll<HTMLTemplateElement>('template[shadowrootmode]')) {
+              for (const template of container.querySelectorAll<HTMLTemplateElement>(
+                'template[shadowrootmode]'
+              )) {
                 template.parentElement!.attachShadow({ mode: 'open' }).append(template.content);
                 template.remove();
               }
@@ -769,7 +845,9 @@ export function startRouter(enhance: () => void): void {
       committedHref = location.href;
       lastNavIndex = currentNavigationIndex();
       document.getElementById('lithono-navigation-error')?.remove();
-      document.dispatchEvent(new CustomEvent('lithono:navigation', { detail: { url: location.href } }));
+      document.dispatchEvent(
+        new CustomEvent('lithono:navigation', { detail: { url: location.href } })
+      );
       finalizeTransition();
       if (updates && streamId) {
         const activeStreamHref = committedHref;
@@ -786,7 +864,9 @@ export function startRouter(enhance: () => void): void {
       }
     } catch (error) {
       if (!controller.signal.aborted && isStateRequestCurrent(stateRequest)) {
-        document.dispatchEvent(new CustomEvent('lithono:navigation-error', { detail: { error, href } }));
+        document.dispatchEvent(
+          new CustomEvent('lithono:navigation-error', { detail: { error, href } })
+        );
         let notice = document.getElementById('lithono-navigation-error');
         if (!notice) {
           notice = document.createElement('p');
@@ -795,7 +875,10 @@ export function startRouter(enhance: () => void): void {
           notice.setAttribute('role', 'alert');
           document.body.append(notice);
         }
-        notice.replaceChildren('Unable to load this page. ', Object.assign(document.createElement('a'), { href, textContent: 'Retry' }));
+        notice.replaceChildren(
+          'Unable to load this page. ',
+          Object.assign(document.createElement('a'), { href, textContent: 'Retry' })
+        );
         notice.querySelector('a')!.setAttribute('data-lithono-native', '');
       }
     } finally {
@@ -808,11 +891,31 @@ export function startRouter(enhance: () => void): void {
   };
 
   document.addEventListener('click', (event) => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const link = event.composedPath().find((node) => node instanceof HTMLAnchorElement) as HTMLAnchorElement | undefined;
-    if (!link || link.hasAttribute('download') || link.hasAttribute('data-lithono-native') || (link.target && link.target !== '_self')) return;
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    const link = event.composedPath().find((node) => node instanceof HTMLAnchorElement) as
+      HTMLAnchorElement | undefined;
+    if (
+      !link ||
+      link.hasAttribute('download') ||
+      link.hasAttribute('data-lithono-native') ||
+      (link.target && link.target !== '_self')
+    )
+      return;
     const url = new URL(link.href);
-    if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) || url.searchParams.has('_action')) return;
+    if (
+      url.origin !== location.origin ||
+      !/^https?:$/.test(url.protocol) ||
+      url.searchParams.has('_action')
+    )
+      return;
     if (url.pathname === location.pathname && url.search === location.search && url.hash) return;
     event.preventDefault();
     const viewTransition = parseTransitionAttr(link);
@@ -828,11 +931,17 @@ export function startRouter(enhance: () => void): void {
     const submitter = (event as SubmitEvent).submitter;
     const method = submitter?.getAttribute('formmethod') ?? form.method;
     const target = submitter?.getAttribute('formtarget') ?? form.target;
-    if (method.toLowerCase() !== 'get' || form.hasAttribute('data-lithono-native') || (target && target !== '_self')) return;
+    if (
+      method.toLowerCase() !== 'get' ||
+      form.hasAttribute('data-lithono-native') ||
+      (target && target !== '_self')
+    )
+      return;
     const url = new URL(submitter?.getAttribute('formaction') ?? form.action, location.href);
     if (url.origin !== location.origin || url.searchParams.has('_action')) return;
     url.search = '';
-    for (const [key, value] of new FormData(form, submitter)) url.searchParams.append(key, typeof value === 'string' ? value : value.name);
+    for (const [key, value] of new FormData(form, submitter))
+      url.searchParams.append(key, typeof value === 'string' ? value : value.name);
     event.preventDefault();
     const viewTransition = parseTransitionAttr(submitter) ?? parseTransitionAttr(form);
     void navigate(url.href, {

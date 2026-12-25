@@ -2,7 +2,12 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadConfigFromFile, type ConfigEnv, type UserConfig } from 'vite';
 import type { LithonoAdapter } from './adapters/index.ts';
-import type { HistoryCacheConfig, InlinePolicy, ViewTransitionsConfig } from './types.ts';
+import type {
+  HistoryCacheConfig,
+  InlinePolicy,
+  SpeculationRulesConfig,
+  ViewTransitionsConfig,
+} from './types.ts';
 import type { UiSdkConfigOptions } from './ui-sdk.ts';
 import type { WebMcpGlobalConfig } from './webmcp/types.ts';
 
@@ -16,6 +21,7 @@ export type {
 export { buildCloudflareProxyOptions, node, cloudflare, vercel, edge } from './adapters/index.ts';
 export {
   UI_SDK_ENTRIES,
+  discoverUsedUiSdkEntries,
   resolveUiSdkTagEntry,
   uiSdkElements,
   type UiSdkConfigOptions,
@@ -44,12 +50,14 @@ export interface LithonoConfig {
   server?: LithonoServerConfig;
   /** Deployment target adapter (`node()`, `cloudflare()`, `vercel()`, or `edge()`). */
   adapter?: LithonoAdapter;
-  /** `styles` (default): inline whole route sheets once; `none`: hashed links. No critical extraction. */
+  /** `'hybrid'` (default): link shared/large sheets, inline small (< 4 KB) route sheets; `'styles'`: inline all; `'none'`: link all. */
   inline?: InlinePolicy;
   /** Enable View Transitions for client-side route navigations (and optionally cross-document navigations). */
   viewTransitions?: ViewTransitionsConfig;
   /** Enable in-memory Back/Forward route snapshot cache for instant scroll & state restoration on `popstate`. */
   historyCache?: HistoryCacheConfig;
+  /** Emit progressive Chromium `<script type="speculationrules">` for safe internal GET link prefetching. */
+  speculationRules?: SpeculationRulesConfig;
   /** Enable per-request HTTP logging middleware (defaults to `true` in development, `false` in production). */
   logging?: boolean;
   /** WebMCP agent integration defaults */

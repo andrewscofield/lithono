@@ -7,6 +7,7 @@ export interface ResolvedElement {
   hydrate: boolean;
   lithonoStyles: string[];
   childTags: string[];
+  clientDataKeys?: string[] | null;
   ctor: LithonoElementClass;
   moduleId: string;
 }
@@ -47,6 +48,7 @@ export type GraphModule = Record<string, unknown> & {
   tagName?: string;
   lithonoStyles?: string[];
   lithonoChildTags?: string[];
+  lithonoClientDataKeys?: string[] | null;
   element?: LithonoElementClass;
 };
 
@@ -132,6 +134,9 @@ function asElement(mod: GraphModule | undefined, filePath: string): ResolvedElem
       (ctor as LithonoElementClass).lithonoChildTags ??
       (mod.lithonoChildTags as string[] | undefined) ??
       [],
+    clientDataKeys:
+      (ctor as LithonoElementClass).lithonoClientDataKeys ??
+      (mod.lithonoClientDataKeys as string[] | null | undefined),
     ctor,
     moduleId: filePath,
   };
@@ -276,11 +281,11 @@ export function discoverRoutes(modules: Record<string, GraphModule>): ResolvedRo
 
     const mapped = fileToRoute(pagesRel(pageFile));
     const page = asPage(pageMod);
-    if (page.prerender) throw new Error(`Lithono: prerender at ${pageFile} is experimental and unsupported; use Node SSR`);
-    const hydrate =
-      page.hydrate ??
-      pageElement?.hydrate ??
-      Boolean(page.actions);
+    if (page.prerender)
+      throw new Error(
+        `Lithono: prerender at ${pageFile} is experimental and unsupported; use Node SSR`
+      );
+    const hydrate = page.hydrate ?? pageElement?.hydrate ?? Boolean(page.actions);
 
     const route: ResolvedRoute = {
       filePath: pageFile,
@@ -416,12 +421,22 @@ export function resolveLazyRoute(desc: LazyRouteDescriptor): Promise<ResolvedRou
         desc.ancestors.map(async (anc) => ({
           anc,
           layoutTs: await loadCached(anc.layoutTsKey ? desc.loaders[anc.layoutTsKey] : undefined),
-          layoutHtml: await loadCached(anc.layoutHtmlKey ? desc.loaders[anc.layoutHtmlKey] : undefined),
-          middleware: await loadCached(anc.middlewareKey ? desc.loaders[anc.middlewareKey] : undefined),
-          notFoundTs: await loadCached(anc.notFoundTsKey ? desc.loaders[anc.notFoundTsKey] : undefined),
-          notFoundHtml: await loadCached(anc.notFoundHtmlKey ? desc.loaders[anc.notFoundHtmlKey] : undefined),
+          layoutHtml: await loadCached(
+            anc.layoutHtmlKey ? desc.loaders[anc.layoutHtmlKey] : undefined
+          ),
+          middleware: await loadCached(
+            anc.middlewareKey ? desc.loaders[anc.middlewareKey] : undefined
+          ),
+          notFoundTs: await loadCached(
+            anc.notFoundTsKey ? desc.loaders[anc.notFoundTsKey] : undefined
+          ),
+          notFoundHtml: await loadCached(
+            anc.notFoundHtmlKey ? desc.loaders[anc.notFoundHtmlKey] : undefined
+          ),
           errorTs: await loadCached(anc.errorTsKey ? desc.loaders[anc.errorTsKey] : undefined),
-          errorHtml: await loadCached(anc.errorHtmlKey ? desc.loaders[anc.errorHtmlKey] : undefined),
+          errorHtml: await loadCached(
+            anc.errorHtmlKey ? desc.loaders[anc.errorHtmlKey] : undefined
+          ),
         }))
       ),
     ]);
@@ -478,7 +493,9 @@ export function resolveLazyRoute(desc: LazyRouteDescriptor): Promise<ResolvedRou
 
     const page = asPage(pageMod);
     if (page.prerender) {
-      throw new Error(`Lithono: prerender at ${desc.filePath} is experimental and unsupported; use Node SSR`);
+      throw new Error(
+        `Lithono: prerender at ${desc.filePath} is experimental and unsupported; use Node SSR`
+      );
     }
     const hydrate = page.hydrate ?? pageElement?.hydrate ?? Boolean(page.actions);
 

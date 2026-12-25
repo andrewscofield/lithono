@@ -7,15 +7,7 @@ export type { WebMcpJsonSchema, WebMcpPageConfig, WebMcpToolConfig };
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export type FieldInputType =
-  | 'text'
-  | 'number'
-  | 'email'
-  | 'url'
-  | 'date'
-  | 'checkbox'
-  | 'password'
-  | 'select'
-  | 'radio';
+  'text' | 'number' | 'email' | 'url' | 'date' | 'checkbox' | 'password' | 'select' | 'radio';
 
 export interface FieldConstraints {
   required?: boolean;
@@ -82,9 +74,7 @@ export interface ActionDefinition<
   input?: TSchema;
   description?: string;
   mcp?: WebMcpToolConfig;
-  run: (
-    ctx: ActionRunContext<InferActionInput<TSchema>>
-  ) => Promise<TOutput> | TOutput;
+  run: (ctx: ActionRunContext<InferActionInput<TSchema>>) => Promise<TOutput> | TOutput;
 }
 
 export type InferActionInput<TSchema> = TSchema extends StandardSchemaV1
@@ -156,7 +146,12 @@ export interface LayoutModule<TLoaderData = unknown> {
 
 export interface ErrorModule {
   loader?: (ctx: RequestContext) => Promise<unknown> | unknown;
-  meta?: (ctx: { data: unknown; params: Record<string, string>; url: URL; error?: unknown }) => PageMeta;
+  meta?: (ctx: {
+    data: unknown;
+    params: Record<string, string>;
+    url: URL;
+    error?: unknown;
+  }) => PageMeta;
 }
 
 export type MiddlewareModule = MiddlewareHandler | MiddlewareHandler[];
@@ -166,6 +161,8 @@ export interface LithonoElementClass {
   hydrate?: boolean;
   lithonoStyles?: string[];
   lithonoChildTags?: string[];
+  lithonoClientDataKeys?: string[] | null;
+  lithonoUsesPageData?: boolean;
   new (): HTMLElement;
 }
 
@@ -180,7 +177,7 @@ export interface LithonoData {
   data: unknown;
   layoutData: unknown[];
   /** Stable route-relative layout module identities; tags are not identities. */
-  layouts?: Array<{ id: string; data: unknown; retained?: boolean; patch?: boolean }>;
+  layouts?: Array<{ id: string; data?: unknown; retained?: boolean; patch?: boolean }>;
   actions: Record<string, ActionMeta>;
   elements: string[];
   /** Tags with scheduled client definitions; static ancestors must not block enhancement. */
@@ -205,9 +202,14 @@ export interface ActionFailure {
 
 export type RootKind = 'light' | 'host' | 'shadow';
 
-/** `styles` inlines whole route stylesheets once; no critical-CSS extraction.
- * `critical` and `all` are compatibility aliases for `styles`. */
-export type InlinePolicy = 'styles' | 'critical' | 'all' | 'none';
+/**
+ * CSS delivery policy:
+ * - `'hybrid'` (default): links shared layout/library sheets and sheets >= 4 KB for HTTP caching,
+ *   while inlining small (< 4 KB) route-specific sheets with `data-lithono-css-href` deduplication.
+ * - `'styles'` / `'critical'` / `'all'`: inlines all route stylesheets into `<style data-lithono-css>`.
+ * - `'none'`: emits `<link rel="stylesheet">` for all stylesheets.
+ */
+export type InlinePolicy = 'hybrid' | 'styles' | 'critical' | 'all' | 'none';
 
 export interface ViewTransitionsOptions {
   /** Enable view transitions for client-side route navigation (default: true). */
@@ -232,6 +234,15 @@ export interface HistoryCacheOptions {
 }
 
 export type HistoryCacheConfig = boolean | HistoryCacheOptions;
+
+export interface SpeculationRulesOptions {
+  /** Chromium speculation eagerness (default: `'moderate'` — prefetches on hover/pointerdown). */
+  eagerness?: 'conservative' | 'moderate' | 'eager';
+  /** Additional URL pathname patterns (`href_matches`) to exclude from speculation. */
+  excludePaths?: string[];
+}
+
+export type SpeculationRulesConfig = boolean | SpeculationRulesOptions;
 
 export interface LithonoPlugin {
   name: string;

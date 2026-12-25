@@ -1,4 +1,4 @@
-import { revalidateUrlState } from './data.ts';
+import { getActions, revalidateUrlState } from './data.ts';
 import { navigate } from './router.ts';
 
 const UI_CHANGE_EVENTS = ['valuechange', 'checkedchange', 'openchange', 'itemselect'] as const;
@@ -56,8 +56,11 @@ export function attachUiDeclarativeBridge(
         nextUrl.searchParams.set(urlParam, String(value));
       }
 
-      const effect = target.getAttribute('data-url-effect')?.trim() || (target.hasAttribute('data-url-revalidate') ? 'revalidate' : 'local');
-      const historyMode = target.getAttribute('data-url-history')?.trim() === 'push' ? 'push' : 'replace';
+      const effect =
+        target.getAttribute('data-url-effect')?.trim() ||
+        (target.hasAttribute('data-url-revalidate') ? 'revalidate' : 'local');
+      const historyMode =
+        target.getAttribute('data-url-history')?.trim() === 'push' ? 'push' : 'replace';
 
       if (effect === 'navigate') {
         void navigate(nextUrl.href);
@@ -93,17 +96,24 @@ export function attachUiDeclarativeBridge(
 
     const actionName = target.getAttribute('data-action')?.trim();
     if (actionName) {
-      const pageHost = (host.hasAttribute('data-lithono-page')
-        ? host
-        : host.querySelector('[data-lithono-page]') ?? host.closest('[data-lithono-page]')) as
+      const pageHost = (
+        host.hasAttribute('data-lithono-page')
+          ? host
+          : (host.querySelector('[data-lithono-page]') ?? host.closest('[data-lithono-page]'))
+      ) as
         | (HTMLElement & { actionMap?: Record<string, (...args: never[]) => Promise<unknown>> })
         | null;
       const pageMap = pageHost?.actionMap;
       const hostMap = host.actionMap;
-      const actionFn = (
-        (pageMap && Object.hasOwn(pageMap, actionName) ? pageMap[actionName] : undefined) ??
-        (hostMap && Object.hasOwn(hostMap, actionName) ? hostMap[actionName] : undefined)
-      ) as ((payload?: unknown) => Promise<unknown>) | undefined;
+      const fallbackActions =
+        !pageMap && !hostMap ? (getActions() as Record<string, unknown>) : undefined;
+      const actionFn = ((pageMap && Object.hasOwn(pageMap, actionName)
+        ? pageMap[actionName]
+        : undefined) ??
+        (hostMap && Object.hasOwn(hostMap, actionName) ? hostMap[actionName] : undefined) ??
+        (fallbackActions && Object.hasOwn(fallbackActions, actionName)
+          ? fallbackActions[actionName]
+          : undefined)) as ((payload?: unknown) => Promise<unknown>) | undefined;
       if (typeof actionFn !== 'function') return;
 
       const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -115,9 +125,7 @@ export function attachUiDeclarativeBridge(
         }
       }
       const fieldName =
-        target.getAttribute('name') ||
-        target.getAttribute('data-action-field') ||
-        'value';
+        target.getAttribute('name') || target.getAttribute('data-action-field') || 'value';
       if (!FORBIDDEN_KEYS.has(fieldName)) payload[fieldName] = value;
 
       void Promise.resolve(actionFn(payload))

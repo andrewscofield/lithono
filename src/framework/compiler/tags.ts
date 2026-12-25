@@ -34,7 +34,10 @@ function routeDirFromRel(rel: string): string {
   const parts = withoutExt.split('/');
   const last = parts.at(-1);
   if (last && isReservedPageBase(last)) parts.pop();
-  return parts.filter((seg) => seg && !isGroupSegment(seg)).map(stripDynamic).join('/');
+  return parts
+    .filter((seg) => seg && !isGroupSegment(seg))
+    .map(stripDynamic)
+    .join('/');
 }
 
 export function tagFromPageFile(file: string, kind: RouteKindName): string {
@@ -83,7 +86,21 @@ export function clientAssetStem(moduleId: string | null | undefined, fallback = 
 
   let id = moduleId.replaceAll('\\', '/').replace(/^\0/, '');
   id = id.replace(/^lithono-html:/, '');
-  id = id.replace(/\?.*$/, '').replace(/\.js$/, '');
+  id = id.replace(/\?.*$/, '').replace(/\.(?:[cm]?[jt]s|html)$/, '');
+
+  const nodeModulesIndex = id.lastIndexOf('/node_modules/');
+  if (nodeModulesIndex !== -1) {
+    const pkgPath = id
+      .slice(nodeModulesIndex + '/node_modules/'.length)
+      .replace(/^@/, '')
+      .replace(/^lithono\/(?:dist\/)?src\/framework\/client\//, '')
+      .replace(/^lithono\/(?:dist\/)?src\/framework\//, 'lithono-')
+      .replace(/\/(?:dist|esm|lib|build|development)\//g, '/');
+    const parts = pkgPath.split('/').filter(Boolean);
+    if (parts.length >= 2 && parts.at(-1) === parts.at(-2)) parts.pop();
+    if (parts.at(-1) === 'index' && parts.length > 1) parts.pop();
+    return sanitizeAssetStem(parts.join('-') || fallback);
+  }
 
   const srcIndex = id.lastIndexOf('/src/');
   const rel =
@@ -91,7 +108,7 @@ export function clientAssetStem(moduleId: string | null | undefined, fallback = 
       ? id.slice(srcIndex + 1)
       : id.startsWith('src/')
         ? id
-        : id;
+        : (id.split('/').pop() ?? fallback);
 
   if (rel.includes('pages/') || rel.startsWith('src/pages/')) {
     const posix = rel.startsWith('src/') ? `/${rel}` : rel;
@@ -104,6 +121,8 @@ export function clientAssetStem(moduleId: string | null | undefined, fallback = 
     if (tag.includes('-')) return tag;
   }
 
-  if (fileName.startsWith('bootstrap.')) return 'bootstrap';
-  return sanitizeAssetStem(rel.replace(/\.(ts|js|html)$/, '').replaceAll('/', '-') || fallback);
+  if (fileName.startsWith('bootstrap')) return 'bootstrap';
+  return sanitizeAssetStem(
+    rel.replace(/\.(?:[cm]?[jt]s|html)$/, '').replaceAll('/', '-') || fallback
+  );
 }

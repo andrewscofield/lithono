@@ -221,6 +221,17 @@ export function collectLoaderKeys(
   return [...keys].sort();
 }
 
+export function collectReferencedPageScope(source: string, extraExprs: string[] = []): Set<string> {
+  const used = new Set<string>();
+  for (const expr of [...extractExpressions(source), ...extraExprs]) {
+    const { free } = analyzeExpressionIdents(expr);
+    for (const name of free) {
+      if (PAGE_SCOPE.has(name)) used.add(name);
+    }
+  }
+  return used;
+}
+
 const BUILTIN_ELEMENT_PROPS = new Set([
   'id',
   'title',

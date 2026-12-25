@@ -24,6 +24,12 @@
     "webmcp"
   ],
   "type": "module",
+  "sideEffects": [
+    "./dist/src/framework/client/bootstrap.js",
+    "./dist/src/framework/client/hmr.js",
+    "./dist/src/framework/server/dom-shim.js",
+    "./dist/src/framework/animate/elements/*.js"
+  ],
   "engines": {
     "node": ">=22.13.0"
   },

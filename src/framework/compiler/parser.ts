@@ -129,7 +129,101 @@ export interface ModuleAnalysis {
   hasHydrateExport: boolean;
   classHydrateFalse: boolean;
   hasActions: boolean;
+  hasRevalidatingActions: boolean;
+  usesPageData: boolean;
   imports: string[];
+}
+
+function extractActionHandler(
+  expr: ts.Expression,
+  unwrap: (e: ts.Expression) => ts.Expression
+): ts.FunctionLikeDeclaration | undefined {
+  const node = unwrap(expr);
+  if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) return node;
+  if (ts.isCallExpression(node)) {
+    if (
+      ts.isPropertyAccessExpression(node.expression) &&
+      (node.expression.name.text === 'mcp' || node.expression.name.text === 'describe')
+    ) {
+      return extractActionHandler(node.expression.expression, unwrap);
+    }
+    for (let i = node.arguments.length - 1; i >= 0; i--) {
+      const arg = unwrap(node.arguments[i]!);
+      if (ts.isArrowFunction(arg) || ts.isFunctionExpression(arg)) return arg;
+    }
+  }
+  if (ts.isObjectLiteralExpression(node)) {
+    for (const prop of node.properties) {
+      if (ts.isMethodDeclaration(prop) && ts.isIdentifier(prop.name) && prop.name.text === 'run') {
+        return prop;
+      }
+      if (ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name) && prop.name.text === 'run') {
+        const init = unwrap(prop.initializer);
+        if (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) return init;
+      }
+    }
+  }
+  return undefined;
+}
+
+function isRedirectCall(expr: ts.Expression): boolean {
+  if (ts.isCallExpression(expr)) {
+    if (ts.isIdentifier(expr.expression) && expr.expression.text === 'redirect') return true;
+  }
+  if (
+    ts.isAwaitExpression(expr) ||
+    ts.isVoidExpression(expr) ||
+    ts.isParenthesizedExpression(expr)
+  ) {
+    return isRedirectCall(expr.expression);
+  }
+  return false;
+}
+
+function statementTerminatesWithRedirectOrThrow(stmt: ts.Statement): boolean {
+  if (ts.isThrowStatement(stmt)) return true;
+  if (ts.isExpressionStatement(stmt)) return isRedirectCall(stmt.expression);
+  if (ts.isReturnStatement(stmt))
+    return Boolean(stmt.expression && isRedirectCall(stmt.expression));
+  if (ts.isBlock(stmt)) {
+    const last = stmt.statements.at(-1);
+    return Boolean(last && statementTerminatesWithRedirectOrThrow(last));
+  }
+  if (ts.isIfStatement(stmt)) {
+    return Boolean(
+      stmt.elseStatement &&
+      statementTerminatesWithRedirectOrThrow(stmt.thenStatement) &&
+      statementTerminatesWithRedirectOrThrow(stmt.elseStatement)
+    );
+  }
+  return false;
+}
+
+function handlerAlwaysRedirects(fn: ts.FunctionLikeDeclaration): boolean {
+  if (!fn.body) return false;
+  if (!ts.isBlock(fn.body)) return isRedirectCall(fn.body);
+  let hasRedirect = false;
+  let hasValueReturn = false;
+  function walkBody(node: ts.Node): void {
+    if (node !== fn && ts.isFunctionLike(node)) return;
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'redirect'
+    ) {
+      hasRedirect = true;
+    }
+    if (ts.isReturnStatement(node)) {
+      if (!node.expression || !isRedirectCall(node.expression)) {
+        hasValueReturn = true;
+      }
+    }
+    ts.forEachChild(node, walkBody);
+  }
+  walkBody(fn.body);
+  if (!hasRedirect || hasValueReturn) return false;
+  const last = fn.body.statements.at(-1);
+  return Boolean(last && statementTerminatesWithRedirectOrThrow(last));
 }
 
 export function analyzeModule(code: string, file: string): ModuleAnalysis {
@@ -255,6 +349,44 @@ export function analyzeModule(code: string, file: string): ModuleAnalysis {
   seen.clear();
   const hydrate = exports.get('hydrate');
   const value = hydrate ? unwrap(hydrate) : undefined;
+  const hasActions = exportedNames.has('actions');
+  let hasRevalidatingActions = hasActions;
+  if (hasActions) {
+    seen.clear();
+    const actionsExpr = exports.get('actions');
+    const resolvedActions = actionsExpr ? unwrap(actionsExpr) : undefined;
+    if (
+      resolvedActions &&
+      ts.isObjectLiteralExpression(resolvedActions) &&
+      resolvedActions.properties.length > 0
+    ) {
+      const allRedirect = resolvedActions.properties.every((prop) => {
+        if (ts.isMethodDeclaration(prop)) return handlerAlwaysRedirects(prop);
+        if (!ts.isPropertyAssignment(prop) && !ts.isShorthandPropertyAssignment(prop)) return false;
+        const raw = ts.isPropertyAssignment(prop) ? prop.initializer : locals.get(prop.name.text);
+        if (!raw) return false;
+        seen.clear();
+        const fn = extractActionHandler(raw, unwrap);
+        return Boolean(fn && handlerAlwaysRedirects(fn));
+      });
+      if (allRedirect) hasRevalidatingActions = false;
+    }
+  }
+  let usesPageData = false;
+  function scanPageData(node: ts.Node): void {
+    if (usesPageData || ts.isTypeNode(node)) return;
+    if (
+      ts.isIdentifier(node) &&
+      (node.text === 'pageData' ||
+        node.text === 'PageDataController' ||
+        node.text === 'pageDataContext')
+    ) {
+      usesPageData = true;
+      return;
+    }
+    ts.forEachChild(node, scanPageData);
+  }
+  scanPageData(ast);
   return {
     className: defaultName,
     classNode,
@@ -268,7 +400,9 @@ export function analyzeModule(code: string, file: string): ModuleAnalysis {
           : undefined,
     hasHydrateExport: exportedNames.has('hydrate'),
     classHydrateFalse,
-    hasActions: exportedNames.has('actions'),
+    hasActions,
+    hasRevalidatingActions,
+    usesPageData,
     imports,
   };
 }

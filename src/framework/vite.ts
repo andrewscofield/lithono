@@ -1,13 +1,10 @@
 import { createHash } from 'node:crypto';
 import { existsSync, globSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, dirname, resolve, relative, sep } from 'node:path';
+import { resolve, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { getRequestListener } from '@hono/node-server';
-import {
-  buildCloudflareProxyOptions,
-  type CloudflareDevProxyOptions,
-} from './adapters/index.ts';
+import { buildCloudflareProxyOptions, type CloudflareDevProxyOptions } from './adapters/index.ts';
 import {
   mergeConfig,
   isRunnableDevEnvironment,
@@ -18,19 +15,24 @@ import {
   type UserConfig,
   type ViteDevServer,
 } from 'vite';
-import { loadLithonoConfig, type LithonoConfig } from './config.ts';
+import { loadLithonoConfig, type ExternalElementConfig, type LithonoConfig } from './config.ts';
 import {
   findDuplicateComponentTags,
   isHtmlCssFragment,
   isHtmlOnlyElement,
   setExternalElements,
 } from './compiler/fragments.ts';
-import { resolveUiSdkTagEntry, uiSdkElements } from './ui-sdk.ts';
+import { beginBuildCache, clearBuildCache, endBuildCache } from './compiler/build-cache.ts';
+import { discoverUsedUiSdkEntries, resolveUiSdkTagEntry, uiSdkElements } from './ui-sdk.ts';
 import { isElementSourceFile, writeEditorMetadata } from './editor/manifest.ts';
 import { ELEMENT_GLOBS, ELEMENT_WATCH_DIRS, tagFromModuleId } from './element-id.ts';
 import { compileComponentRender, compileHtmlModule, isTrioHtml } from './compiler/html.ts';
 import { analyzeModule } from './compiler/parser.ts';
-import { analyzeComponentForHmr, canPatchComponentUpdate, type ComponentHmrSignature } from './compiler/hmr-check.ts';
+import {
+  analyzeComponentForHmr,
+  canPatchComponentUpdate,
+  type ComponentHmrSignature,
+} from './compiler/hmr-check.ts';
 import { resolveCssScopeTarget, scopeCssForTarget } from './compiler/css-scope.ts';
 import {
   ICON_VIRTUAL_PREFIX,
@@ -80,8 +82,11 @@ function isBlocked(id: string): boolean {
   const normalized = id.split(/[?#]/)[0]!.replaceAll('\\', '/');
   // Page templates compile to client-safe modules; their TS siblings do not.
   if (normalized.endsWith('.html.js') || normalized.startsWith('\0lithono-html:')) return false;
-  if (/^lithono\/(?:server|config|vite|forms\/server)(?:\/|$)/.test(normalized) ||
-      /^lithono\/auth(?:$|\/(?!client(?:\/|$)))/.test(normalized)) return true;
+  if (
+    /^lithono\/(?:server|config|vite|forms\/server)(?:\/|$)/.test(normalized) ||
+    /^lithono\/auth(?:$|\/(?!client(?:\/|$)))/.test(normalized)
+  )
+    return true;
   if (!/\.([cm]?[jt]sx?)$/.test(normalized)) return false;
   return BLOCKED.some((pattern) => pattern.test(normalized));
 }
@@ -90,9 +95,9 @@ function assertClientBoundary(id: string, importer?: string): void {
   if (!isBlocked(id)) return;
   throw new Error(
     `Lithono: server-only module imported in the client bundle:\n  ${id}\n` +
-    (importer ? `  imported by ${importer}\n` : '') +
-    'Pages, layouts, configuration, and server modules must stay on the server. ' +
-    'Use import type for action types and lithono/client for runtime.'
+      (importer ? `  imported by ${importer}\n` : '') +
+      'Pages, layouts, configuration, and server modules must stay on the server. ' +
+      'Use import type for action types and lithono/client for runtime.'
   );
 }
 
@@ -155,6 +160,7 @@ function generatedPageLoader(root: string): string {
       `tagName: h${index}.tagName`,
       `lithonoStyles: h${index}.lithonoStyles`,
       `lithonoChildTags: h${index}.lithonoChildTags`,
+      `lithonoClientDataKeys: h${index}.lithonoClientDataKeys`,
       `hydrate: h${index}.hydrate`,
     ]);
     const tsRel = file.replace(/\.html$/, '.ts');
@@ -164,6 +170,7 @@ function generatedPageLoader(root: string): string {
         `tagName: h${index}.tagName`,
         `lithonoStyles: h${index}.lithonoStyles`,
         `lithonoChildTags: h${index}.lithonoChildTags`,
+        `lithonoClientDataKeys: h${index}.lithonoClientDataKeys`,
         `hydrate: h${index}.hydrate`,
       ]);
     }
@@ -188,7 +195,9 @@ function generatedLazyPageLoader(root: string): string {
   const htmlFiles = listPageHtml(root);
   const entries: string[] = [];
   for (const file of [...tsFiles, ...htmlFiles].sort()) {
-    entries.push(`  ${JSON.stringify(`/${file}`)}: () => import(${JSON.stringify(toImportPath(root, file))})`);
+    entries.push(
+      `  ${JSON.stringify(`/${file}`)}: () => import(${JSON.stringify(toImportPath(root, file))})`
+    );
   }
   return `export function loadLazyPageModules() {
   return {
@@ -214,11 +223,11 @@ export async function loadPageModules() {
   for (const file of htmlFiles) {
     const key = '/' + file;
     const h = loaded.get(key);
-    const meta = { ...h, element: h.default, tagName: h.tagName, lithonoStyles: h.lithonoStyles, lithonoChildTags: h.lithonoChildTags, hydrate: h.hydrate };
+    const meta = { ...h, element: h.default, tagName: h.tagName, lithonoStyles: h.lithonoStyles, lithonoChildTags: h.lithonoChildTags, lithonoClientDataKeys: h.lithonoClientDataKeys, hydrate: h.hydrate };
     add(key, meta);
     const tsRel = file.replace(/\\.html$/, '.ts');
     if (tsFiles.includes(tsRel)) {
-      add('/' + tsRel, { element: h.default, tagName: h.tagName, lithonoStyles: h.lithonoStyles, lithonoChildTags: h.lithonoChildTags, hydrate: h.hydrate });
+      add('/' + tsRel, { element: h.default, tagName: h.tagName, lithonoStyles: h.lithonoStyles, lithonoChildTags: h.lithonoChildTags, lithonoClientDataKeys: h.lithonoClientDataKeys, hydrate: h.hydrate });
     }
   }
   return Object.fromEntries(bags);
@@ -230,17 +239,31 @@ function generatedPageGraph(root: string, exportName: 'loadPageModules' | 'pageM
   const body = generatedPageLoader(root);
   if (exportName === 'loadPageModules') return body;
   return body
-    .replace('export async function loadPageModules() {\n  return {', 'export const pageModules = {')
+    .replace(
+      'export async function loadPageModules() {\n  return {',
+      'export const pageModules = {'
+    )
     .replace(/\n  \};\n\}\n$/, '\n};\n');
 }
 
-function resolveConfiguredElements(root: string, config: LithonoConfig) {
+function resolveConfiguredElements(
+  root: string,
+  config: LithonoConfig,
+  options?: { pruneUnusedUiSdk?: boolean }
+) {
   const useUiSdk = Boolean(
-    config.uiSdk || Object.values(config.elements ?? {}).some((entry) => entry.import.startsWith('@ui-sdk/web/'))
+    config.uiSdk ||
+    Object.values(config.elements ?? {}).some((entry) => entry.import.startsWith('@ui-sdk/web/'))
   );
-  const autoUiSdk = config.uiSdk
-    ? uiSdkElements(typeof config.uiSdk === 'object' ? config.uiSdk : undefined, root)
-    : {};
+  let autoUiSdk: Record<string, ExternalElementConfig> = {};
+  if (config.uiSdk) {
+    const uiSdkOpts = typeof config.uiSdk === 'object' ? config.uiSdk : undefined;
+    if (options?.pruneUnusedUiSdk && uiSdkOpts?.entries === undefined) {
+      autoUiSdk = uiSdkElements({ entries: discoverUsedUiSdkEntries(root) }, root);
+    } else {
+      autoUiSdk = uiSdkElements(uiSdkOpts, root);
+    }
+  }
   return {
     elements: {
       ...autoUiSdk,
@@ -250,13 +273,19 @@ function resolveConfiguredElements(root: string, config: LithonoConfig) {
   };
 }
 
-function getExternalElementEntry(tag: string, config: LithonoConfig, root: string) {
+function getExternalElementEntry(
+  tag: string,
+  config: LithonoConfig,
+  root: string,
+  pruneUnusedUiSdk = false
+) {
   const explicit = config.elements?.[tag];
   if (explicit) return explicit;
-  const { useUiSdk } = resolveConfiguredElements(root, config);
+  const { useUiSdk } = resolveConfiguredElements(root, config, { pruneUnusedUiSdk });
   if (useUiSdk && tag.startsWith('ui-')) {
-    const allowedEntries =
+    const rawEntries =
       typeof config.uiSdk === 'object' && config.uiSdk.entries ? config.uiSdk.entries : undefined;
+    const allowedEntries = rawEntries === 'all' ? undefined : rawEntries;
     const entry = resolveUiSdkTagEntry(tag, allowedEntries);
     if (entry) {
       return { import: `@ui-sdk/web/${entry}`, mode: 'client-only' as const };
@@ -288,30 +317,12 @@ function clientElementFiles(root: string): string[] {
     }
   }
   const pageFiles = listPageHtml(root);
-  const pageHydrate = new Map<string, boolean>();
-  const hydratingPageDirs = new Set<string>();
   for (const file of pageFiles) {
     const abs = resolve(root, file);
     const hydrates =
       compileHtmlModule(abs, readFileSync(abs, 'utf8')).hydrate || hasDynamicSiblingHydrate(abs);
-    pageHydrate.set(file, hydrates);
-    if (hydrates && basename(file) !== 'layout.html') {
-      hydratingPageDirs.add(dirname(file));
-    }
-  }
-  for (const file of pageFiles) {
-    if (pageHydrate.get(file)) {
+    if (hydrates) {
       files.add(file);
-      continue;
-    }
-    if (basename(file) === 'layout.html') {
-      const layoutDir = dirname(file);
-      for (const pageDir of hydratingPageDirs) {
-        if (pageDir === layoutDir || pageDir.startsWith(`${layoutDir}/`)) {
-          files.add(file);
-          break;
-        }
-      }
     }
   }
   return [...files].sort();
@@ -320,16 +331,14 @@ function clientElementFiles(root: string): string[] {
 function elementEntries(
   root: string,
   config: LithonoConfig,
-  options?: { forServer?: boolean; forClientBuild?: boolean }
+  options?: { forServer?: boolean; forClientBuild?: boolean; pruneUnusedUiSdk?: boolean }
 ): string[] {
   const duplicates = findDuplicateComponentTags(root);
   if (duplicates.length > 0) {
-    const details = duplicates
-      .map((dup) => `  <${dup.tag}>: ${dup.dirs.join(', ')}`)
-      .join('\n');
+    const details = duplicates.map((dup) => `  <${dup.tag}>: ${dup.dirs.join(', ')}`).join('\n');
     throw new Error(
       `Lithono: duplicate component tag names found under src/components/:\n${details}\n` +
-      'Custom element tag names must be globally unique across src/components/.'
+        'Custom element tag names must be globally unique across src/components/.'
     );
   }
   const files = options?.forClientBuild
@@ -339,10 +348,15 @@ function elementEntries(
     const spec = toImportPath(root, file);
     return `  ${JSON.stringify(`/${file}`)}: () => import(${JSON.stringify(spec)})`;
   });
-  const { elements } = resolveConfiguredElements(root, config);
+  const { elements } = resolveConfiguredElements(root, config, {
+    pruneUnusedUiSdk: options?.pruneUnusedUiSdk || options?.forClientBuild,
+  });
   for (const [tag, entry] of Object.entries(elements)) {
-    if (!/^[a-z][a-z0-9._-]*-[a-z0-9._-]+$/.test(tag) || !entry.import ||
-        !['ssr', 'client-only'].includes(entry.mode)) {
+    if (
+      !/^[a-z][a-z0-9._-]*-[a-z0-9._-]+$/.test(tag) ||
+      !entry.import ||
+      !['ssr', 'client-only'].includes(entry.mode)
+    ) {
       throw new Error(`Lithono: invalid external element mapping for ${JSON.stringify(tag)}`);
     }
     // Synthetic IDs remain stable through the existing public module/asset path API.
@@ -352,13 +366,19 @@ function elementEntries(
       options?.forServer && isClientOnly
         ? '() => Promise.resolve({})'
         : `() => import(${JSON.stringify(id)})`;
-    entries.push(`  ${JSON.stringify(id)}: Object.assign(${loaderExpr}, ${JSON.stringify({ tag, clientOnly: isClientOnly })})`);
+    entries.push(
+      `  ${JSON.stringify(id)}: Object.assign(${loaderExpr}, ${JSON.stringify({ tag, clientOnly: isClientOnly })})`
+    );
   }
   return entries;
 }
 
-function generatedElementLoader(root: string, config: LithonoConfig): string {
-  const entries = elementEntries(root, config, { forServer: true });
+function generatedElementLoader(
+  root: string,
+  config: LithonoConfig,
+  pruneUnusedUiSdk = false
+): string {
+  const entries = elementEntries(root, config, { forServer: true, pruneUnusedUiSdk });
   return `export function loadElementModules() {
   return {
 ${entries.join(',\n')}
@@ -385,19 +405,22 @@ function clientChunkFileStem(chunk: {
   facadeModuleId?: string | null;
   moduleIds?: readonly string[];
 }): string {
-  const fromHtml = chunk.moduleIds?.find((id) => id.includes('lithono-html:') || id.includes('/src/pages/'));
+  const fromHtml = chunk.moduleIds?.find(
+    (id) => id.includes('lithono-html:') || id.includes('/src/pages/')
+  );
   const fromSrc = chunk.moduleIds?.find((id) => id.includes('/src/'));
   return clientAssetStem(chunk.facadeModuleId ?? fromHtml ?? fromSrc, chunk.name ?? 'chunk');
 }
 
 // Only Lit's published development tree is readable. Do not select development
 // exports for unrelated dependencies (which may alter production behavior).
-const READABLE_LIT = /^(?:lit|lit-html|lit-element|@lit\/reactive-element|@lit\/context|@lit-labs\/ssr-client)(?:\/|$)/;
+const READABLE_LIT =
+  /^(?:lit|lit-html|lit-element|@lit\/reactive-element|@lit\/context|@lit-labs\/ssr-client)(?:\/|$)/;
 
 const readableRolldownOutput = {
   minify: false as const,
   minifyInternalExports: false,
-  keepNames: true,
+  keepNames: false,
 };
 
 function isAppSourceFile(file: string, root: string): boolean {
@@ -447,11 +470,14 @@ function invalidateImporterChain(
 }
 
 function invalidateRunnerForFile(
-  runner: { invalidateModule: (node: { id: string }) => void; evaluatedModules: {
-    getModuleById: (id: string) => { id: string; importers: Set<string> } | undefined;
-    getModulesByFile: (file: string) => Set<{ id: string; importers: Set<string> }> | undefined;
-    idToModuleMap: Map<string, { id: string; importers: Set<string> }>;
-  } },
+  runner: {
+    invalidateModule: (node: { id: string }) => void;
+    evaluatedModules: {
+      getModuleById: (id: string) => { id: string; importers: Set<string> } | undefined;
+      getModulesByFile: (file: string) => Set<{ id: string; importers: Set<string> }> | undefined;
+      idToModuleMap: Map<string, { id: string; importers: Set<string> }>;
+    };
+  },
   file: string
 ): void {
   const seen = new Set<string>();
@@ -494,7 +520,11 @@ function collectAffectedCssUpdates(
   return updates;
 }
 
-function invalidateSsrEnvironmentForFile(server: ViteDevServer | undefined, file: string, root: string): void {
+function invalidateSsrEnvironmentForFile(
+  server: ViteDevServer | undefined,
+  file: string,
+  root: string
+): void {
   const ssrEnv = server?.environments?.ssr;
   if (!ssrEnv) return;
   const graph = ssrEnv.moduleGraph;
@@ -529,6 +559,7 @@ function invalidateSsrEnvironmentForFile(server: ViteDevServer | undefined, file
 export function lithono(options?: LithonoConfig): Plugin {
   let root = process.cwd();
   let elementConfig: LithonoConfig = options ?? {};
+  let isBuildCommand = false;
   let devServerRef: ViteDevServer | undefined;
   const componentHmrSignatures = new Map<string, ComponentHmrSignature>();
 
@@ -538,9 +569,13 @@ export function lithono(options?: LithonoConfig): Plugin {
     config(config) {
       const configuredAliases = config.resolve?.alias;
       const hasSourceAlias = Array.isArray(configuredAliases)
-        ? configuredAliases.some(({ find }) => typeof find === 'string' ? find === '@' : new RegExp(find).test('@/source'))
+        ? configuredAliases.some(({ find }) =>
+            typeof find === 'string' ? find === '@' : new RegExp(find).test('@/source')
+          )
         : Object.hasOwn(configuredAliases ?? {}, '@');
-      const sourceAliases = hasSourceAlias ? [] : [{ find: '@', replacement: resolve(config.root ?? process.cwd(), 'src') }];
+      const sourceAliases = hasSourceAlias
+        ? []
+        : [{ find: '@', replacement: resolve(config.root ?? process.cwd(), 'src') }];
       // Source fixtures use local sources; distributions resolve real exports.
       if (import.meta.url.endsWith('.js')) return { resolve: { alias: sourceAliases } };
       return {
@@ -550,7 +585,10 @@ export function lithono(options?: LithonoConfig): Plugin {
             { find: 'lithono/config', replacement: frameworkFile('./config.ts') },
             { find: 'lithono/url', replacement: frameworkFile('./url.ts') },
             { find: 'lithono/webmcp', replacement: frameworkFile('./webmcp/index.ts') },
-            { find: 'lithono/client/bootstrap', replacement: frameworkFile('./client/bootstrap.ts') },
+            {
+              find: 'lithono/client/bootstrap',
+              replacement: frameworkFile('./client/bootstrap.ts'),
+            },
             { find: 'lithono/client', replacement: frameworkFile('./client/index.ts') },
             { find: 'lithono/server', replacement: frameworkFile('./server/index.ts') },
             { find: 'lithono/vite', replacement: frameworkFile('./vite.ts') },
@@ -565,8 +603,12 @@ export function lithono(options?: LithonoConfig): Plugin {
     },
     async configResolved(config) {
       root = config.root;
-      const loaded = options ?? await loadLithonoConfig(root, { command: config.command, mode: config.mode });
-      const { elements } = resolveConfiguredElements(root, loaded);
+      isBuildCommand = config.command === 'build';
+      const loaded =
+        options ?? (await loadLithonoConfig(root, { command: config.command, mode: config.mode }));
+      const { elements } = resolveConfiguredElements(root, loaded, {
+        pruneUnusedUiSdk: isBuildCommand,
+      });
       elementConfig = { ...loaded, elements };
       setExternalElements(root, elements);
       try {
@@ -578,8 +620,7 @@ export function lithono(options?: LithonoConfig): Plugin {
     outputOptions(options) {
       options.minifyInternalExports = false;
       if (options.minify === 'dce-only') options.minify = false;
-      if (this.environment?.name === 'ssr') options.keepNames = false;
-      else if (this.environment?.name === 'client') options.keepNames = true;
+      options.keepNames = false;
       return options;
     },
     writeBundle(output, bundle) {
@@ -587,21 +628,36 @@ export function lithono(options?: LithonoConfig): Plugin {
       const path = resolve(output.dir, '.vite/manifest.json');
       if (!existsSync(path)) return;
       const manifest = JSON.parse(readFileSync(path, 'utf8'));
-      const sources = new Map([...listElementFiles(root), ...listPageHtml(root)]
-        .map(file => [resolve(root, file).replaceAll('\\', '/'), file.replaceAll('\\', '/')]));
-      addManifestAliases(manifest, Object.values(bundle).filter(item => item.type === 'chunk'), sources);
+      const sources = new Map(
+        [...listElementFiles(root), ...listPageHtml(root)].map((file) => [
+          resolve(root, file).replaceAll('\\', '/'),
+          file.replaceAll('\\', '/'),
+        ])
+      );
+      addManifestAliases(
+        manifest,
+        Object.values(bundle).filter((item) => item.type === 'chunk'),
+        sources
+      );
       writeFileSync(path, JSON.stringify(manifest, null, 2));
     },
     buildStart() {
-      if (this.environment?.name !== 'client' || this.environment.config.command !== 'build') return;
+      if (this.environment?.config.command === 'build') {
+        beginBuildCache(root);
+      }
+      if (this.environment?.name !== 'client' || this.environment.config.command !== 'build')
+        return;
       const legacyManifest = resolve(root, 'dist/prerender-manifest.json');
       if (!existsSync(legacyManifest)) return;
       // Remove only the exact obsolete scaffold this plugin previously wrote.
       // Unknown contents may be application/user work and must be preserved.
       try {
         const legacy = JSON.parse(readFileSync(legacyManifest, 'utf8'));
-        if (Array.isArray(legacy.routes) && legacy.routes.length === 0 &&
-            legacy.note === 'Filled after SSR build when a route has no loader/params/actions') {
+        if (
+          Array.isArray(legacy.routes) &&
+          legacy.routes.length === 0 &&
+          legacy.note === 'Filled after SSR build when a route has no loader/params/actions'
+        ) {
           rmSync(legacyManifest);
         }
       } catch (error) {
@@ -626,7 +682,9 @@ export function lithono(options?: LithonoConfig): Plugin {
         const resolved = await this.resolve(id, importer, { ...options, skipSelf: true });
         if (resolved && !resolved.id.includes('/development/')) {
           // Resolve package subpaths via the package root, preserving nested paths.
-          const match = resolved.id.match(/^(.*\/node_modules\/(?:lit|lit-html|lit-element|@lit\/reactive-element|@lit\/context|@lit-labs\/ssr-client)\/)(.*)$/);
+          const match = resolved.id.match(
+            /^(.*\/node_modules\/(?:lit|lit-html|lit-element|@lit\/reactive-element|@lit\/context|@lit-labs\/ssr-client)\/)(.*)$/
+          );
           const readable = match && `${match[1]}development/${match[2]}`;
           if (readable && existsSync(readable)) return readable;
         }
@@ -637,7 +695,15 @@ export function lithono(options?: LithonoConfig): Plugin {
       if (id.startsWith(ICON_VIRTUAL_PREFIX)) {
         return `${RESOLVED_ICON_PREFIX}${id.slice(ICON_VIRTUAL_PREFIX.length)}`;
       }
-      if (id.startsWith(EXTERNAL_ELEMENT_PREFIX) && getExternalElementEntry(id.slice(EXTERNAL_ELEMENT_PREFIX.length), elementConfig, root)) {
+      if (
+        id.startsWith(EXTERNAL_ELEMENT_PREFIX) &&
+        getExternalElementEntry(
+          id.slice(EXTERNAL_ELEMENT_PREFIX.length),
+          elementConfig,
+          root,
+          isBuildCommand
+        )
+      ) {
         return `\0${id}`;
       }
       if (this.environment?.config.command === 'serve') {
@@ -652,13 +718,24 @@ export function lithono(options?: LithonoConfig): Plugin {
         return RESOLVED_BOOTSTRAP;
       }
       const file = toFsPath(id, root);
-      if (this.environment?.config.command === 'build' && importer && /\.[cm]?[jt]s(?:\?|$)/.test(importer) && id.endsWith('.css')) {
+      if (
+        this.environment?.config.command === 'build' &&
+        importer &&
+        /\.[cm]?[jt]s(?:\?|$)/.test(importer) &&
+        id.endsWith('.css')
+      ) {
         const css = await this.resolve(id, importer, { ...options, skipSelf: true });
         const owner = toFsPath(importer, root);
-        const managedOwner = isComponentTs(owner) || owner.replaceAll('\\', '/').includes('/framework/animate/elements/');
-        if (managedOwner && css?.id === owner.replace(/\.ts$/, '.css') && css.id.startsWith(resolve(root, 'src') + '/')) {
-        // Route CSS is emitted as a separate input and attached by the document.
-        // Avoid Vite's dynamic-import helper downloading it again after inlining.
+        const managedOwner =
+          isComponentTs(owner) ||
+          owner.replaceAll('\\', '/').includes('/framework/animate/elements/');
+        if (
+          managedOwner &&
+          css?.id === owner.replace(/\.ts$/, '.css') &&
+          css.id.startsWith(resolve(root, 'src') + '/')
+        ) {
+          // Route CSS is emitted as a separate input and attached by the document.
+          // Avoid Vite's dynamic-import helper downloading it again after inlining.
           return `\0lithono-route-css:${css.id}.js`;
         }
       }
@@ -676,6 +753,21 @@ export function lithono(options?: LithonoConfig): Plugin {
       // Preserve their native loaders rather than compiling exported strings.
       if (/[?&](raw|url)(?:&|$)/.test(id)) return null;
       const file = toFsPath(id, root);
+
+      if (
+        this.environment?.name === 'client' &&
+        this.environment.config.command === 'build' &&
+        /\/node_modules\/(?:lit|lit-html|lit-element|@lit\/reactive-element)\/development\/.*\.js$/.test(
+          file.replaceAll('\\', '/')
+        ) &&
+        code.includes('dev-mode')
+      ) {
+        const cleaned = code.replace(
+          /queueMicrotask\(\(\)\s*=>\s*\{\s*issueWarning\(\s*['"]dev-mode['"][\s\S]*?\}\);/g,
+          ''
+        );
+        if (cleaned !== code) return { code: cleaned, map: null };
+      }
 
       if (file.endsWith('.css') && !/[?&]inline(?:&|$)/.test(id)) {
         const target = resolveCssScopeTarget(file, {
@@ -711,7 +803,10 @@ export function lithono(options?: LithonoConfig): Plugin {
       if (this.environment?.name === 'client') {
         throw new Error('Lithono: discover.ts is server-only.');
       }
-      return { code: `${generatedLazyPageLoader(root)}\n${generatedElementLoader(root, elementConfig)}\n`, map: { version: 3, sources: [], names: [], mappings: '' } };
+      return {
+        code: `${generatedLazyPageLoader(root)}\n${generatedElementLoader(root, elementConfig, isBuildCommand)}\n`,
+        map: { version: 3, sources: [], names: [], mappings: '' },
+      };
     },
     load(id) {
       const environment = this.environment?.name;
@@ -747,15 +842,31 @@ export function lithono(options?: LithonoConfig): Plugin {
         const manifestRaw = readFileSync(manifestFile, 'utf8');
         const manifest = JSON.parse(manifestRaw);
         const buildId = createHash('sha256').update(manifestRaw).digest('hex').slice(0, 12);
-        const styles: Record<string, { href: string; text: string }> = {};
-        for (const [key, chunk] of Object.entries(manifest) as [string, { file: string; css?: string[] }][]) {
-          for (const file of [chunk.file, ...(chunk.css ?? [])].filter((file) => file.endsWith('.css'))) {
-            const value = { href: `/${file}`, text: readFileSync(resolve(root, 'dist/client', file), 'utf8') };
-            styles[`/${file}`] = value;
-            if (key.endsWith('.css')) styles[`/${key}`] = value;
+        const styles: Record<string, string> = {};
+        const styleAliases: Record<string, string> = {};
+        for (const [key, chunk] of Object.entries(manifest) as [
+          string,
+          { file: string; css?: string[] },
+        ][]) {
+          for (const file of [chunk.file, ...(chunk.css ?? [])].filter((file) =>
+            file.endsWith('.css')
+          )) {
+            const href = `/${file}`;
+            if (!(href in styles)) {
+              styles[href] = readFileSync(resolve(root, 'dist/client', file), 'utf8');
+            }
+            if (key.endsWith('.css')) styleAliases[`/${key}`] = href;
           }
         }
-        return `export const productionDocument = ${JSON.stringify({ envelope: loadAppHtml(root), inline: elementConfig.inline ?? 'styles', buildId, ...(elementConfig.viewTransitions !== undefined ? { viewTransitions: elementConfig.viewTransitions } : {}), ...(elementConfig.historyCache !== undefined ? { historyCache: elementConfig.historyCache } : {}), ...(elementConfig.logging !== undefined ? { logging: elementConfig.logging } : {}), manifest, styles })};`;
+        return [
+          `export const productionDocument = ${JSON.stringify({ envelope: loadAppHtml(root), inline: elementConfig.inline ?? 'hybrid', buildId, ...(elementConfig.viewTransitions !== undefined ? { viewTransitions: elementConfig.viewTransitions } : {}), ...(elementConfig.historyCache !== undefined ? { historyCache: elementConfig.historyCache } : {}), ...(elementConfig.speculationRules !== undefined ? { speculationRules: elementConfig.speculationRules } : {}), ...(elementConfig.logging !== undefined ? { logging: elementConfig.logging } : {}), manifest, styles, styleAliases })};`,
+          `export function resolveProductionStyle(key) {`,
+          `  const canonical = productionDocument.styleAliases?.[key] ?? key;`,
+          `  const entry = productionDocument.styles[canonical] ?? productionDocument.styles[key];`,
+          `  if (entry === undefined) return undefined;`,
+          `  return typeof entry === 'string' ? { href: canonical, text: entry } : entry;`,
+          `}`,
+        ].join('\n');
       }
       if (environment === 'client') assertClientBoundary(id);
       if (/[?&](raw|url)(?:&|$)/.test(id)) return null;
@@ -770,14 +881,18 @@ export function lithono(options?: LithonoConfig): Plugin {
         const clean = id.split('?')[0]!.slice(RESOLVED_HMR_RENDER_PREFIX.length);
         const componentsRoot = resolve(root, 'src/components');
         const absHtmlFile = resolve(root, clean);
-        if (!absHtmlFile.startsWith(`${componentsRoot}/`) && !absHtmlFile.startsWith(`${componentsRoot}\\`)) {
+        if (
+          !absHtmlFile.startsWith(`${componentsRoot}/`) &&
+          !absHtmlFile.startsWith(`${componentsRoot}\\`)
+        ) {
           throw new Error(`Lithono: blocked HMR render path outside src/components: ${clean}`);
         }
         if (!existsSync(absHtmlFile)) return null;
         const compiled = compileComponentRender(absHtmlFile, readFileSync(absHtmlFile, 'utf8'));
-        const styleUpdates = compiled.fragmentStyles.length > 0
-          ? readCssFileEntries(compiled.fragmentStyles, root)
-          : [];
+        const styleUpdates =
+          compiled.fragmentStyles.length > 0
+            ? readCssFileEntries(compiled.fragmentStyles, root)
+            : [];
         return {
           code: [
             ...compiled.imports,
@@ -790,10 +905,12 @@ export function lithono(options?: LithonoConfig): Plugin {
       }
       if (id.startsWith(`\0${EXTERNAL_ELEMENT_PREFIX}`)) {
         const tag = id.slice(EXTERNAL_ELEMENT_PREFIX.length + 1);
-        const entry = getExternalElementEntry(tag, elementConfig, root);
+        const entry = getExternalElementEntry(tag, elementConfig, root, isBuildCommand);
         if (!entry) return null;
-        const spec = entry.import.startsWith('.') || entry.import.startsWith('src/')
-          ? `/${entry.import.replace(/^\.\//, '')}` : entry.import;
+        const spec =
+          entry.import.startsWith('.') || entry.import.startsWith('src/')
+            ? `/${entry.import.replace(/^\.\//, '')}`
+            : entry.import;
         return `import ${JSON.stringify(spec)};\n`;
       }
       if (htmlSourceFromCompiledId(id)) {
@@ -848,10 +965,10 @@ export function lithono(options?: LithonoConfig): Plugin {
       if (id === RESOLVED_ELEMENTS) {
         const entries = elementEntries(root, elementConfig, {
           forClientBuild: environment === 'client' && this.environment?.config.command === 'build',
+          pruneUnusedUiSdk: isBuildCommand,
         });
         return `export const elementModules = {\n${entries.join(',\n')}\n};\n`;
       }
-
     },
     configureServer(server: ViteDevServer) {
       devServerRef = server;
@@ -859,7 +976,9 @@ export function lithono(options?: LithonoConfig): Plugin {
       server.watcher.add(watchDirs);
       server.watcher.on('all', (event, file) => {
         const posix = file.replaceAll('\\', '/');
-        const watched = ELEMENT_WATCH_DIRS.some((dir) => posix.includes(`/${dir}/`) || posix.endsWith(`/${dir}`));
+        const watched = ELEMENT_WATCH_DIRS.some(
+          (dir) => posix.includes(`/${dir}/`) || posix.endsWith(`/${dir}`)
+        );
         if (!watched) return;
         if (event === 'change') {
           if (isElementSourceFile(posix) || posix.endsWith('.html')) writeEditorMetadata(root);
@@ -1035,9 +1154,21 @@ export function lithono(options?: LithonoConfig): Plugin {
 
       return extra.length ? [...modules, ...extra] : modules;
     },
+    buildEnd(error) {
+      if (error && this.environment?.config.command === 'build') {
+        clearBuildCache(root);
+      }
+    },
     closeBundle() {
-      if (this.environment?.name !== 'client') return;
-      writeInspectOutput(root);
+      try {
+        if (this.environment?.name === 'client') {
+          writeInspectOutput(root);
+        }
+      } finally {
+        if (this.environment?.config.command === 'build') {
+          endBuildCache(root);
+        }
+      }
     },
   };
 }
@@ -1053,10 +1184,7 @@ interface PlatformProxyLike {
   dispose: () => Promise<void>;
 }
 
-function createCloudflareDevAdapter(
-  root: string,
-  devProxy: boolean | CloudflareDevProxyOptions
-) {
+function createCloudflareDevAdapter(root: string, devProxy: boolean | CloudflareDevProxyOptions) {
   let proxyPromise: Promise<PlatformProxyLike | null> | undefined;
   let resolvedProxy: PlatformProxyLike | undefined;
 
@@ -1182,11 +1310,15 @@ function createLithonoDevServerPlugin(options: {
         }
         if (
           url &&
-          options.exclude.some((pattern) => pattern.test(url) || (pathname !== undefined && pattern.test(pathname)))
+          options.exclude.some(
+            (pattern) => pattern.test(url) || (pathname !== undefined && pattern.test(pathname))
+          )
         ) {
           return next();
         }
-        let app: { fetch?: (req: Request, env?: unknown, ctx?: unknown) => Promise<Response> | Response } | undefined;
+        let app:
+          | { fetch?: (req: Request, env?: unknown, ctx?: unknown) => Promise<Response> | Response }
+          | undefined;
         try {
           const mod = (await server.ssrLoadModule(options.entry)) as { default?: typeof app };
           app = mod.default;
@@ -1195,7 +1327,9 @@ function createLithonoDevServerPlugin(options: {
           return next(error);
         }
         if (!app || typeof app.fetch !== 'function') {
-          return next(new Error(`Failed to find a default export with fetch() from ${options.entry}`));
+          return next(
+            new Error(`Failed to find a default export with fetch() from ${options.entry}`)
+          );
         }
         const fetchApp = app.fetch.bind(app);
         getRequestListener(
@@ -1224,7 +1358,13 @@ function createLithonoDevServerPlugin(options: {
                 server.ssrFixStacktrace(error);
                 next(error);
               } else {
-                next(new Error(typeof error === 'string' ? `The response is not an instance of "Response", but: ${error}` : `Unknown error: ${String(error)}`));
+                next(
+                  new Error(
+                    typeof error === 'string'
+                      ? `The response is not an instance of "Response", but: ${error}`
+                      : `Unknown error: ${String(error)}`
+                  )
+                );
               }
             },
           }
@@ -1319,17 +1459,25 @@ export function lithonoViteConfig(
             outDir: 'dist/client',
             emptyOutDir: true,
             manifest: true,
+            modulePreload: false,
             minify: false,
             target: 'es2022',
             rolldownOptions: {
-              input: [clientBootstrap, ...globSync('src/**/*.css', { cwd: root }).map((file) => resolve(root, file))],
+              input: [
+                clientBootstrap,
+                ...globSync('src/**/*.css', { cwd: root }).map((file) => resolve(root, file)),
+              ],
               output: {
                 ...readableRolldownOutput,
                 chunkFileNames: (chunk) => `assets/${clientChunkFileStem(chunk)}-[hash].js`,
                 entryFileNames: (chunk) => `assets/${clientChunkFileStem(chunk)}-[hash].js`,
                 codeSplitting: {
                   groups: [
-                    { name: 'lit', test: /[\\/]node_modules[\\/](?:lit|lit-html|lit-element|@lit)(?:-labs)?[\\/]/ },
+                    {
+                      name: 'lit-html',
+                      test: /[\\/]node_modules[\\/](?:lit-html|@lit-labs[\\/]ssr-client)[\\/]/,
+                    },
+                    { name: 'lit', test: /[\\/]node_modules[\\/](?:lit|lit-element|@lit)[\\/]/ },
                     { name: 'anime', test: /[\\/]node_modules[\\/]animejs[\\/]/ },
                   ],
                 },
@@ -1358,11 +1506,15 @@ export function lithonoViteConfig(
                     // Query-bearing source modules need real Node filenames:
                     // a literal ?/# in an import is parsed as URL metadata.
                     sanitizeFileName: (name) => {
-                      const mapped = name.replaceAll('\0', '').match(/(?:^|\/)@lithono\/elements\/([a-z0-9._-]+)$/);
+                      const mapped = name
+                        .replaceAll('\0', '')
+                        .match(/(?:^|\/)@lithono\/elements\/([a-z0-9._-]+)$/);
                       // Rolldown validates preserved [name] before entryFileNames.
                       // Synthetic absolute IDs are not paths relative to the project.
                       if (mapped) return `_virtual/lithono-elements/${mapped[1]}`;
-                      const iconMapped = name.replaceAll('\0', '').match(/(?:^|\/)lithono-icon:([a-zA-Z0-9/_-]+)$/);
+                      const iconMapped = name
+                        .replaceAll('\0', '')
+                        .match(/(?:^|\/)lithono-icon:([a-zA-Z0-9/_-]+)$/);
                       if (iconMapped) return `_virtual/lithono-icons/${iconMapped[1]}`;
                       return name.replaceAll('\0', '').replace(/[?#]/g, '_');
                     },
@@ -1378,7 +1530,7 @@ export function lithonoViteConfig(
                         return `${chunk.name.replace(/[?#]/g, '_')}.js`;
                       }
                       if (/\.css(?:\?|$)/.test(id)) {
-                        const file = (id.split('?')[0] ?? id);
+                        const file = id.split('?')[0] ?? id;
                         const srcAt = file.lastIndexOf('/src/');
                         const rel = srcAt === -1 ? `${chunk.name}.css` : file.slice(srcAt + 1);
                         return `${rel}.js`;
@@ -1449,12 +1601,14 @@ export function lithonoViteConfig(
     }
     if (inlineOverrides) {
       const evaluated =
-        typeof inlineOverrides === 'function'
-          ? await inlineOverrides(env)
-          : inlineOverrides;
+        typeof inlineOverrides === 'function' ? await inlineOverrides(env) : inlineOverrides;
       merged = mergeConfig(merged, evaluated);
     }
-    for (const build of [merged.build, merged.environments?.client?.build, merged.environments?.ssr?.build]) {
+    for (const build of [
+      merged.build,
+      merged.environments?.client?.build,
+      merged.environments?.ssr?.build,
+    ]) {
       if (!build) continue;
       build.minify = false;
       build.cssMinify = false;

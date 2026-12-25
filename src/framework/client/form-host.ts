@@ -13,7 +13,6 @@ import type { ActionMeta, FieldConstraints } from '../types.ts';
 import type { StandardSchemaV1 } from '../standard-schema.ts';
 import { getWebMcpConfig } from '../webmcp/adapter.ts';
 
-type Host = ReactiveControllerHost & HTMLElement;
 let nextErrorId = 0;
 
 export type LithonoFormState = 'idle' | 'submitting' | 'success' | 'error';
@@ -56,12 +55,17 @@ const DEFAULT_MESSAGES: Record<string, (input: HTMLInputElement) => string> = {
 function controlsOf(form: HTMLFormElement): HTMLInputElement[] {
   return [...form.elements].filter(
     (el): el is HTMLInputElement =>
-      el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement
+      el instanceof HTMLInputElement ||
+      el instanceof HTMLTextAreaElement ||
+      el instanceof HTMLSelectElement
   ) as HTMLInputElement[];
 }
 
 /** Action name is `?_action=` on the form's `action` URL (from `actions.signIn.url`). */
-function actionNameFromForm(form: HTMLFormElement, submitter?: HTMLElement | null): string | undefined {
+function actionNameFromForm(
+  form: HTMLFormElement,
+  submitter?: HTMLElement | null
+): string | undefined {
   const attr = submitter?.getAttribute('formaction') ?? form.getAttribute('action') ?? form.action;
   if (!attr) return undefined;
   try {
@@ -83,7 +87,13 @@ function isValidHtmlPattern(pattern: string): boolean {
 
 function stampConstraints(input: HTMLInputElement, constraints: FieldConstraints): void {
   const controlType = constraints.type;
-  if (input instanceof HTMLInputElement && controlType && controlType !== 'select' && controlType !== 'radio' && !input.getAttribute('type')) {
+  if (
+    input instanceof HTMLInputElement &&
+    controlType &&
+    controlType !== 'select' &&
+    controlType !== 'radio' &&
+    !input.getAttribute('type')
+  ) {
     input.type = controlType;
   }
   // Required JSON boolean data does not mean a checkbox must be checked:
@@ -94,7 +104,12 @@ function stampConstraints(input: HTMLInputElement, constraints: FieldConstraints
   if (constraints.max != null && input.max === '') input.max = String(constraints.max);
   if (constraints.minLength != null && input.minLength < 0) input.minLength = constraints.minLength;
   if (constraints.maxLength != null && input.maxLength < 0) input.maxLength = constraints.maxLength;
-  if (constraints.pattern && !input.pattern && input.type !== 'email' && isValidHtmlPattern(constraints.pattern)) {
+  if (
+    constraints.pattern &&
+    !input.pattern &&
+    input.type !== 'email' &&
+    isValidHtmlPattern(constraints.pattern)
+  ) {
     input.pattern = constraints.pattern;
   }
   if (constraints.step != null && !input.step) input.step = String(constraints.step);
@@ -110,7 +125,8 @@ function customMessage(input: HTMLInputElement, key: string): string | null {
 
 function shouldIntercept(form: HTMLFormElement, submitter?: HTMLElement | null): boolean {
   const target = submitter?.getAttribute('formtarget') ?? form.target;
-  if (form.hasAttribute('data-lithono-native') || (target && target.toLowerCase() !== '_self')) return false;
+  if (form.hasAttribute('data-lithono-native') || (target && target.toLowerCase() !== '_self'))
+    return false;
   const method = submitter?.getAttribute('formmethod') ?? form.method;
   if (method.toLowerCase() === 'dialog') return false;
   if (!actionNameFromForm(form, submitter)) return false;
@@ -136,14 +152,14 @@ function controlValue(el: Element | RadioNodeList | null): string {
  * Multiple forms are distinguished by each form's `action` URL (`?_action=`).
  */
 export class FormSubmitController implements ReactiveController {
-  host: Host;
+  host: HTMLElement;
   #touched = new WeakSet<Element>();
   #pending = new WeakSet<HTMLFormElement>();
   #matchErrors = new WeakSet<Element>();
 
-  constructor(host: Host) {
+  constructor(host: HTMLElement & Partial<ReactiveControllerHost>) {
     this.host = host;
-    host.addController(this);
+    host.addController?.(this);
   }
 
   hostConnected(): void {
@@ -215,7 +231,8 @@ export class FormSubmitController implements ReactiveController {
 
       const configuredName = typeof actionMcp === 'object' ? actionMcp.name : undefined;
       const baseToolName =
-        configuredName ?? (webMcpConfig.prefix ? `${webMcpConfig.prefix}${actionName}` : actionName);
+        configuredName ??
+        (webMcpConfig.prefix ? `${webMcpConfig.prefix}${actionName}` : actionName);
 
       candidates.push({ form, actionName, actionMeta, baseToolName });
       if (!authoredToolName) {
@@ -277,8 +294,13 @@ export class FormSubmitController implements ReactiveController {
     const next = (event as FocusEvent).relatedTarget;
     // Revealing a hint on pointer-down can move the submit button before
     // pointer-up and swallow the click. Submission owns validation in this case.
-    if ((next instanceof HTMLButtonElement && next.type === 'submit' && next.form === form)
-        || (next instanceof HTMLInputElement && ['submit', 'image'].includes(next.type) && next.form === form)) return;
+    if (
+      (next instanceof HTMLButtonElement && next.type === 'submit' && next.form === form) ||
+      (next instanceof HTMLInputElement &&
+        ['submit', 'image'].includes(next.type) &&
+        next.form === form)
+    )
+      return;
     this.#touched.add(input);
     this.#validateInput(form, input);
   };
@@ -330,7 +352,12 @@ export class FormSubmitController implements ReactiveController {
     if (!form || !shouldIntercept(form)) return;
     this.#touched.add(control);
     if (isControl(control)) this.#validateInput(form, control);
-    else this.#paint(form, control, (control as HTMLInputElement).validationMessage || 'Enter a valid value');
+    else
+      this.#paint(
+        form,
+        control,
+        (control as HTMLInputElement).validationMessage || 'Enter a valid value'
+      );
     this.#setState(form, 'error');
     this.#setFormError(form, 'Please fix the highlighted fields');
   };
@@ -370,7 +397,11 @@ export class FormSubmitController implements ReactiveController {
       return { ok: false, action: actionName, error: 'Action cancelled by user' };
     }
 
-    if (!form.noValidate && !submitter?.hasAttribute('formnovalidate') && !this.#validateAll(form)) {
+    if (
+      !form.noValidate &&
+      !submitter?.hasAttribute('formnovalidate') &&
+      !this.#validateAll(form)
+    ) {
       this.#setState(form, 'error');
       this.host.dispatchEvent(
         new CustomEvent<LithonoFormErrorDetail>('lithono:error', {
@@ -396,8 +427,12 @@ export class FormSubmitController implements ReactiveController {
       >;
       const init: ActionRequestOptions = {
         url: new URL(submitter?.getAttribute('formaction') ?? form.action, document.baseURI).href,
-        method: submitter?.hasAttribute('formmethod') ? (submitter as HTMLButtonElement).formMethod : form.method,
-        enctype: submitter?.hasAttribute('formenctype') ? (submitter as HTMLButtonElement).formEnctype : form.enctype,
+        method: submitter?.hasAttribute('formmethod')
+          ? (submitter as HTMLButtonElement).formMethod
+          : form.method,
+        enctype: submitter?.hasAttribute('formenctype')
+          ? (submitter as HTMLButtonElement).formEnctype
+          : form.enctype,
       };
       if (form.getAttribute('data-revalidate') === 'false') {
         init.headers = { 'X-Lithono-Revalidate': '0' };
@@ -433,7 +468,8 @@ export class FormSubmitController implements ReactiveController {
       const failure = error instanceof ActionRequestError ? error : null;
       const issues = failure?.issues as readonly StandardSchemaV1.Issue[] | undefined;
       if (issues) this.#applyServerIssues(form, issues);
-      const message = failure?.message ?? (error instanceof Error ? error.message : 'Request failed');
+      const message =
+        failure?.message ?? (error instanceof Error ? error.message : 'Request failed');
       this.#setFormError(form, message);
       this.host.dispatchEvent(
         new CustomEvent<LithonoFormErrorDetail>('lithono:error', {
@@ -484,19 +520,30 @@ export class FormSubmitController implements ReactiveController {
   }
 
   #validateInput(form: HTMLFormElement, input: HTMLInputElement): boolean {
-    if (!input.willValidate) { this.#paint(form, input); return true; }
+    if (!input.willValidate) {
+      this.#paint(form, input);
+      return true;
+    }
     if (this.#matchErrors.delete(input)) input.setCustomValidity('');
     if (!input.validity.customError) this.#applyMatch(form, input);
     const validity = input.validity;
     let message = '';
-    if (validity.valueMissing) message = customMessage(input, 'required') ?? DEFAULT_MESSAGES.required(input);
-    else if (validity.typeMismatch) message = customMessage(input, 'type') ?? DEFAULT_MESSAGES.type(input);
-    else if (validity.tooShort) message = customMessage(input, 'minlength') ?? DEFAULT_MESSAGES.minlength(input);
-    else if (validity.tooLong) message = customMessage(input, 'maxlength') ?? DEFAULT_MESSAGES.maxlength(input);
-    else if (validity.rangeUnderflow) message = customMessage(input, 'min') ?? DEFAULT_MESSAGES.min(input);
-    else if (validity.rangeOverflow) message = customMessage(input, 'max') ?? DEFAULT_MESSAGES.max(input);
-    else if (validity.patternMismatch) message = customMessage(input, 'pattern') ?? DEFAULT_MESSAGES.pattern(input);
-    else if (validity.stepMismatch) message = customMessage(input, 'step') ?? DEFAULT_MESSAGES.step(input);
+    if (validity.valueMissing)
+      message = customMessage(input, 'required') ?? DEFAULT_MESSAGES.required(input);
+    else if (validity.typeMismatch)
+      message = customMessage(input, 'type') ?? DEFAULT_MESSAGES.type(input);
+    else if (validity.tooShort)
+      message = customMessage(input, 'minlength') ?? DEFAULT_MESSAGES.minlength(input);
+    else if (validity.tooLong)
+      message = customMessage(input, 'maxlength') ?? DEFAULT_MESSAGES.maxlength(input);
+    else if (validity.rangeUnderflow)
+      message = customMessage(input, 'min') ?? DEFAULT_MESSAGES.min(input);
+    else if (validity.rangeOverflow)
+      message = customMessage(input, 'max') ?? DEFAULT_MESSAGES.max(input);
+    else if (validity.patternMismatch)
+      message = customMessage(input, 'pattern') ?? DEFAULT_MESSAGES.pattern(input);
+    else if (validity.stepMismatch)
+      message = customMessage(input, 'step') ?? DEFAULT_MESSAGES.step(input);
     else if (validity.customError) message = input.validationMessage;
     this.#paint(form, input, message || undefined);
     return !message;
@@ -536,16 +583,23 @@ export class FormSubmitController implements ReactiveController {
     if (!name) return;
     const slot = form.querySelector(`[data-error-for="${CSS.escape(name)}"]`);
     if (slot) {
-      const siblingInvalid = [...form.elements].some((control) => control !== input &&
-        control.getAttribute('name') === name && control.getAttribute('aria-invalid') === 'true');
+      const siblingInvalid = [...form.elements].some(
+        (control) =>
+          control !== input &&
+          control.getAttribute('name') === name &&
+          control.getAttribute('aria-invalid') === 'true'
+      );
       const slotMessage = message ?? (siblingInvalid ? slot.textContent : '');
       setMessageText(slot, slotMessage ?? '');
       if (slot instanceof HTMLElement) slot.hidden = !slotMessage;
       if (!slot.id) {
-        do { slot.id = `lithono-field-error-${++nextErrorId}`; }
-        while (document.getElementById(slot.id) !== slot);
+        do {
+          slot.id = `lithono-field-error-${++nextErrorId}`;
+        } while (document.getElementById(slot.id) !== slot);
       }
-      const described = new Set((input.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean));
+      const described = new Set(
+        (input.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
+      );
       if (message) described.add(slot.id);
       else described.delete(slot.id);
       if (described.size) input.setAttribute('aria-describedby', [...described].join(' '));
@@ -554,7 +608,15 @@ export class FormSubmitController implements ReactiveController {
   }
 
   #setFormError(form: HTMLFormElement, message: string) {
-    const slot = form.querySelector('[data-form-error]') ?? this.host.querySelector('[data-form-error]');
+    let slot =
+      form.querySelector('[data-form-error]') ?? this.host.querySelector('[data-form-error]');
+    if (!slot && message) {
+      const generated = document.createElement('div');
+      generated.setAttribute('data-form-error', '');
+      generated.className = 'lithono-form-error';
+      form.prepend(generated);
+      slot = generated;
+    }
     if (slot) {
       slot.setAttribute('role', 'status');
       slot.setAttribute('aria-live', 'polite');
@@ -567,6 +629,12 @@ export class FormSubmitController implements ReactiveController {
     form.setAttribute('data-state', state);
     form.toggleAttribute('aria-busy', state === 'submitting');
   }
+}
+
+export function attachFormHost(host: HTMLElement): () => void {
+  const controller = new FormSubmitController(host);
+  controller.hostConnected();
+  return () => controller.hostDisconnected();
 }
 
 /** Error slots may contain hydrated template boundaries. Replacing textContent
@@ -587,6 +655,8 @@ function setMessageText(slot: Element, message: string): void {
 
 function isControl(el: EventTarget | null): el is HTMLInputElement {
   return (
-    el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement
+    el instanceof HTMLInputElement ||
+    el instanceof HTMLTextAreaElement ||
+    el instanceof HTMLSelectElement
   );
 }

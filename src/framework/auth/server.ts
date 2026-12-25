@@ -1,5 +1,4 @@
 import type { Auth } from 'better-auth';
-import { APIError } from 'better-auth';
 import type { Context, Hono } from 'hono';
 import { HttpError, redirect, safeRedirectPath } from '../define.ts';
 export { safeRedirectPath };
@@ -73,8 +72,7 @@ export interface AuthPluginOptions {
 
 function applyHeaders(c: Context, headers?: Headers) {
   if (!headers) return;
-  const cookies =
-    typeof headers.getSetCookie === 'function' ? headers.getSetCookie() : [];
+  const cookies = typeof headers.getSetCookie === 'function' ? headers.getSetCookie() : [];
   if (cookies.length) {
     for (const cookie of cookies) {
       c.header('Set-Cookie', cookie, { append: true });
@@ -85,13 +83,37 @@ function applyHeaders(c: Context, headers?: Headers) {
   if (single) c.header('Set-Cookie', single, { append: true });
 }
 
+interface BetterAuthApiErrorLike {
+  statusCode?: number;
+  status?: number | string;
+  message?: string;
+  body?: { message?: string };
+}
+
+function isAuthApiError(value: unknown): value is BetterAuthApiErrorLike {
+  if (!value || typeof value !== 'object') return false;
+  const err = value as { name?: unknown; statusCode?: unknown; body?: unknown };
+  if (err.name === 'APIError') return true;
+  return value instanceof Error && typeof err.statusCode === 'number';
+}
+
+function authErrorStatus(err: BetterAuthApiErrorLike): number {
+  if (typeof err.statusCode === 'number') return err.statusCode;
+  if (typeof err.status === 'number') return err.status;
+  return 400;
+}
+
+function authErrorMessage(err: BetterAuthApiErrorLike): string {
+  return err.body?.message || err.message || 'Auth failed';
+}
+
 function unwrapAuthResult(c: Context, result: unknown): unknown {
   if (!result || typeof result !== 'object') return result;
   const record = result as { headers?: Headers; response?: unknown };
   if (record.headers instanceof Headers) applyHeaders(c, record.headers);
   if ('response' in record) {
-    if (record.response instanceof APIError) {
-      throw new HttpError(record.response.statusCode ?? 400, record.response.message ?? 'Auth failed');
+    if (isAuthApiError(record.response)) {
+      throw new HttpError(authErrorStatus(record.response), authErrorMessage(record.response));
     }
     return record.response;
   }
@@ -99,8 +121,8 @@ function unwrapAuthResult(c: Context, result: unknown): unknown {
 }
 
 function rethrowAuth(error: unknown): never {
-  if (error instanceof APIError) {
-    throw new HttpError(error.statusCode ?? 400, error.message || 'Auth failed');
+  if (isAuthApiError(error)) {
+    throw new HttpError(authErrorStatus(error), authErrorMessage(error));
   }
   throw error;
 }
@@ -208,7 +230,10 @@ export function authPlugin(options: AuthPluginOptions): LithonoPlugin {
           'Lithono: authPlugin({ migrate: true }) requires a static auth instance; run migrations externally (e.g. wrangler d1 migrations apply) for per-request auth factories.'
         );
       }
-      const { getMigrations } = await import('better-auth/db/migration');
+      const migrationModuleId = ['better-auth', 'db', 'migration'].join('/');
+      const { getMigrations } = (await import(/* @vite-ignore */ migrationModuleId)) as {
+        getMigrations: (opts: unknown) => Promise<{ runMigrations: () => Promise<void> }>;
+      };
       const { runMigrations } = await getMigrations(staticAuth.options);
       await runMigrations();
     },

@@ -62,8 +62,11 @@ export const UI_SDK_ENTRIES = [
 export type UiSdkEntry = (typeof UI_SDK_ENTRIES)[number];
 
 export interface UiSdkConfigOptions {
-  /** Restrict auto-mapped `@ui-sdk/web` components to specific entries (defaults to all entries). */
-  entries?: readonly string[];
+  /**
+   * Restrict auto-mapped `@ui-sdk/web` components to specific entries, or `'all'`
+   * to register every `@ui-sdk/web` entry without source scanning.
+   */
+  entries?: readonly string[] | 'all';
 }
 
 export interface UiSdkCemAttribute {
@@ -229,11 +232,14 @@ export function loadUiSdkCustomElementsManifest(
       process?: { getBuiltinModule?: (id: string) => unknown };
     }
   ).process?.getBuiltinModule;
-  const fs = getBuiltin?.('node:fs') as { readFileSync(file: string, enc: 'utf8'): string } | undefined;
+  const fs = getBuiltin?.('node:fs') as
+    { readFileSync(file: string, enc: 'utf8'): string } | undefined;
   const path = getBuiltin?.('node:path') as { join(...parts: string[]): string } | undefined;
-  const moduleApi = getBuiltin?.('node:module') as {
-    createRequire(url: string): NodeRequire;
-  } | undefined;
+  const moduleApi = getBuiltin?.('node:module') as
+    | {
+        createRequire(url: string): NodeRequire;
+      }
+    | undefined;
   if (!fs || !path || !moduleApi) return [];
 
   try {
@@ -259,10 +265,9 @@ export function loadUiSdkCustomElementsManifest(
         .replace(/\.(js|ts)$/, '');
       for (const decl of mod.declarations ?? []) {
         if (!decl.tagName) continue;
-        const resolvedEntry =
-          (UI_SDK_ENTRIES as readonly string[]).includes(entry)
-            ? entry
-            : resolveUiSdkTagEntry(decl.tagName);
+        const resolvedEntry = (UI_SDK_ENTRIES as readonly string[]).includes(entry)
+          ? entry
+          : resolveUiSdkTagEntry(decl.tagName);
         if (!resolvedEntry) continue;
         declarations.push({
           ...decl,
@@ -276,6 +281,73 @@ export function loadUiSdkCustomElementsManifest(
   }
 }
 
+const UI_SDK_ENTRY_SET = new Set<string>(UI_SDK_ENTRIES);
+const UI_TAG_OPEN_RE = /<\s*(ui-[a-z0-9-]+)(?=[\s/>"'`])/gi;
+const UI_CREATE_EL_RE = /\bcreateElement\(\s*['"`](ui-[a-z0-9-]+)['"`]\s*\)/g;
+const UI_IS_ATTR_RE = /\bis\s*=\s*['"](ui-[a-z0-9-]+)['"]/gi;
+const UI_SUBPATH_IMPORT_RE = /@ui-sdk\/web\/([a-z0-9-]+)/g;
+
+/**
+ * Scans `src/` in `root` for `<ui-*>` template tags, `createElement('ui-*')`,
+ * and `@ui-sdk/web/<entry>` imports so production builds only bundle used UI-SDK families.
+ */
+export function discoverUsedUiSdkEntries(
+  root = typeof process !== 'undefined' && typeof process.cwd === 'function' ? process.cwd() : '/'
+): UiSdkEntry[] {
+  const getBuiltin = (
+    globalThis as {
+      process?: { getBuiltinModule?: (id: string) => unknown };
+    }
+  ).process?.getBuiltinModule;
+  const fs = getBuiltin?.('node:fs') as
+    | {
+        existsSync(file: string): boolean;
+        globSync(pattern: string, options: { cwd: string }): string[];
+        readFileSync(file: string, enc: 'utf8'): string;
+      }
+    | undefined;
+  const path = getBuiltin?.('node:path') as { join(...parts: string[]): string } | undefined;
+  if (!fs || !path) return [...UI_SDK_ENTRIES];
+
+  const srcDir = path.join(root, 'src');
+  if (!fs.existsSync(srcDir)) return [];
+
+  const found = new Set<UiSdkEntry>();
+  const files = fs.globSync('src/**/*.{html,ts,tsx,js,jsx,mjs}', { cwd: root });
+  for (const rel of files) {
+    if (rel.endsWith('.d.ts')) continue;
+    let source: string;
+    try {
+      source = fs.readFileSync(path.join(root, rel), 'utf8');
+    } catch {
+      continue;
+    }
+    if (!source.includes('ui-')) continue;
+
+    for (const re of [UI_TAG_OPEN_RE, UI_CREATE_EL_RE, UI_IS_ATTR_RE]) {
+      re.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = re.exec(source)) !== null) {
+        const entry = resolveUiSdkTagEntry(match[1]!.toLowerCase());
+        if (entry && UI_SDK_ENTRY_SET.has(entry)) {
+          found.add(entry as UiSdkEntry);
+        }
+      }
+    }
+
+    UI_SUBPATH_IMPORT_RE.lastIndex = 0;
+    let importMatch: RegExpExecArray | null;
+    while ((importMatch = UI_SUBPATH_IMPORT_RE.exec(source)) !== null) {
+      const subpath = importMatch[1]!.replace(/\.(?:js|ts|mjs)$/, '');
+      if (UI_SDK_ENTRY_SET.has(subpath)) {
+        found.add(subpath as UiSdkEntry);
+      }
+    }
+  }
+
+  return [...found].sort();
+}
+
 /**
  * Returns an `elements` catalog object mapping `@ui-sdk/web` tags (`<ui-*>`)
  * to `@ui-sdk/web/<entry>` in `client-only` mode for lazy per-route loading.
@@ -284,8 +356,10 @@ export function uiSdkElements(
   options: UiSdkConfigOptions = {},
   root?: string
 ): Record<string, ExternalElementConfig> {
-  const allowedEntries = options.entries ? new Set(options.entries) : undefined;
-  const entries = options.entries ?? UI_SDK_ENTRIES;
+  const explicitEntries =
+    options.entries === 'all' || options.entries === undefined ? undefined : options.entries;
+  const allowedEntries = explicitEntries ? new Set(explicitEntries) : undefined;
+  const entries = explicitEntries ?? UI_SDK_ENTRIES;
   const elements: Record<string, ExternalElementConfig> = {};
 
   for (const decl of loadUiSdkCustomElementsManifest(root)) {

@@ -14,6 +14,7 @@ import type {
   PageMeta,
   RequestContext,
   SchemaOptions,
+  SpeculationRulesConfig,
   ViewTransitionsConfig,
 } from '../types.ts';
 import { HttpError } from '../define.ts';
@@ -70,6 +71,7 @@ export interface LithonoAppOptions {
   inline?: InlinePolicy;
   viewTransitions?: ViewTransitionsConfig;
   historyCache?: HistoryCacheConfig;
+  speculationRules?: SpeculationRulesConfig;
   /** Enable per-request HTTP logging middleware (defaults to `true` in development, `false` in production). */
   logging?: boolean;
   buildId?: string;
@@ -130,9 +132,7 @@ async function handleError(c: Context, error: unknown) {
 const EMPTY_ACTIONS = Object.freeze({}) as ReturnType<typeof toActionDescriptors>;
 const EMPTY_ACTION_META = Object.freeze({}) as ReturnType<typeof toActionMeta>;
 
-function candidateTagsForRegistry(
-  registry: ReturnType<typeof buildElementRegistry>
-): string[] {
+function candidateTagsForRegistry(registry: ReturnType<typeof buildElementRegistry>): string[] {
   const tags: string[] = [];
   for (const entry of registry.values()) {
     if (entry.tag.includes('-') && (entry.clientOnly || !customElements.get(entry.tag))) {
@@ -192,7 +192,10 @@ async function ensureRouteElements(
   await pending;
 }
 
-function collectStyles(route: ResolvedRoute, extra?: { tagName: string; lithonoStyles: string[] }[]): string[] {
+function collectStyles(
+  route: ResolvedRoute,
+  extra?: { tagName: string; lithonoStyles: string[] }[]
+): string[] {
   const styles = new Set<string>();
   for (const layout of route.layouts) {
     for (const href of layout.element.lithonoStyles) styles.add(href);
@@ -213,44 +216,70 @@ function collectTemplateTags(route: ResolvedRoute): string[] {
   return [...tags];
 }
 
-function expandElementTags(tags: Iterable<string>): string[] {
+function expandHydratedElementTags(
+  tags: Iterable<string>,
+  routeShellTags?: ReadonlySet<string>
+): string[] {
   const seen = new Set<string>();
   const queue = [...tags];
   while (queue.length) {
     const tag = queue.pop();
     if (!tag || seen.has(tag)) continue;
     seen.add(tag);
-    const ctor = customElements.get(tag) as { lithonoChildTags?: string[] } | undefined;
+    if (routeShellTags?.has(tag)) continue;
+    const ctor = customElements.get(tag) as
+      { hydrate?: boolean; lithonoChildTags?: string[] } | undefined;
+    if (ctor?.hydrate === false) continue;
     for (const child of ctor?.lithonoChildTags ?? []) queue.push(child);
   }
   return [...seen];
 }
 
-function collectHydrateModules(route: ResolvedRoute, renderedTags: string[], registry: ReturnType<typeof buildElementRegistry>) {
-  const tags = expandElementTags([...renderedTags, ...collectTemplateTags(route)]);
+function collectHydrateModules(
+  route: ResolvedRoute,
+  renderedTags: string[],
+  registry: ReturnType<typeof buildElementRegistry>
+) {
+  const shellTags = new Set<string>([
+    ...(route.pageElement ? [route.pageElement.tagName] : []),
+    ...route.layouts.map((l) => l.element.tagName),
+  ]);
+  const tags = expandHydratedElementTags(
+    [
+      ...renderedTags,
+      ...(route.hydrate ? (route.pageElement?.childTags ?? []) : []),
+      ...route.layouts.filter((l) => l.element.hydrate).flatMap((l) => l.element.childTags ?? []),
+    ],
+    shellTags
+  );
   const modules: string[] = [];
   if (route.hydrate && route.pageElement) {
     modules.push(toPublicModulePath(route.pageElement.moduleId));
   }
   for (const layout of route.layouts) {
-    if (layout.element.hydrate || route.hydrate) {
+    if (layout.element.hydrate) {
       modules.push(toPublicModulePath(layout.element.moduleId));
     }
   }
   for (const tag of tags) {
     const entry = registry.get(tag);
     const ctor = customElements.get(tag) as { hydrate?: boolean } | undefined;
-    const isPageHtml = Boolean(entry && entry.id.endsWith('.html') && entry.id.includes('/src/pages/'));
-    if (entry && !isPageHtml && (entry.clientOnly || ctor?.hydrate !== false)) modules.push(toPublicModulePath(entry.id));
+    const isPageHtml = Boolean(
+      entry && entry.id.endsWith('.html') && entry.id.includes('/src/pages/')
+    );
+    if (entry && !isPageHtml && (entry.clientOnly || ctor?.hydrate !== false))
+      modules.push(toPublicModulePath(entry.id));
   }
   return [...new Set(modules)];
 }
 
 function computeAuthKey(user: LithonoData['user'] | null | undefined, session: unknown): string {
   const userId = user?.id ?? '';
-  const sessionObj = session && typeof session === 'object' ? (session as Record<string, unknown>) : null;
+  const sessionObj =
+    session && typeof session === 'object' ? (session as Record<string, unknown>) : null;
   const sessionId = typeof sessionObj?.id === 'string' ? sessionObj.id : '';
-  const impersonatedBy = typeof sessionObj?.impersonatedBy === 'string' ? sessionObj.impersonatedBy : '';
+  const impersonatedBy =
+    typeof sessionObj?.impersonatedBy === 'string' ? sessionObj.impersonatedBy : '';
   return `${userId}:${sessionId}:${impersonatedBy}`;
 }
 
@@ -283,7 +312,9 @@ function buildTree(
     if (!layout) continue;
     const id = layoutIdentity(layout.filePath);
     if (retainedLayouts?.[i]) {
-      tree = html`<div data-lithono-layout-id=${id}>${tree}</div>`;
+      tree = html`
+        <div data-lithono-layout-id=${id}>${tree}</div>
+      `;
       continue;
     }
     const tag = unsafeStatic(layout.element.tagName);
@@ -294,7 +325,10 @@ function buildTree(
 
 function layoutIdentity(filePath: string): string {
   const path = filePath.replaceAll('\\', '/');
-  return path.split('/src/pages/').at(-1)!.replace(/\.(html|ts)$/, '');
+  return path
+    .split('/src/pages/')
+    .at(-1)!
+    .replace(/\.(html|ts)$/, '');
 }
 
 async function loadState(
@@ -306,7 +340,10 @@ async function loadState(
   navOpts?: LayoutNavigationContext
 ) {
   const user = jsonData((await options.auth?.publicUser?.(ctx)) ?? null, 'auth.publicUser');
-  const session = jsonData((await options.auth?.publicSession?.(ctx)) ?? null, 'auth.publicSession');
+  const session = jsonData(
+    (await options.auth?.publicSession?.(ctx)) ?? null,
+    'auth.publicSession'
+  );
   const currentAuthKey = computeAuthKey(user, session);
 
   const retainedFlags = route.layouts.map(() => false);
@@ -335,10 +372,7 @@ async function loadState(
     return layout.module.loader?.(ctx);
   });
 
-  const loaded = await Promise.all([
-    ...layoutPromises,
-    route.page.loader?.(ctx),
-  ]);
+  const loaded = await Promise.all([...layoutPromises, route.page.loader?.(ctx)]);
   const layoutData = jsonData(loaded.slice(0, -1), 'layout loaders');
   const actions = route.page.actions
     ? toActionMeta(route.page.actions, route.page.mcp)
@@ -355,9 +389,11 @@ async function loadState(
           ? { id, data: layoutData[index], retained: true, patch: true }
           : { id, data: undefined, retained: true };
       }
-      return { id, data: layoutData[index] };
+      return { id };
     }),
-    params: ctx.params, path: ctx.url.pathname, url: ctx.url.href,
+    params: ctx.params,
+    path: ctx.url.pathname,
+    url: ctx.url.href,
     failure: failure ? jsonData(failure, 'action failure') : null,
     actions,
     ...(route.page.mcp !== undefined ? { mcp: route.page.mcp } : {}),
@@ -380,13 +416,16 @@ function createRegionRenderer(
   knownTags = new Set<string>()
 ) {
   return async function renderRegion(template: unknown) {
-    const rendered = await runWithSsrData({ ...state, failure: state.failure ?? undefined }, () => renderPageTemplate(template));
-    const added = expandElementTags(rendered.elements).filter(tag => !knownTags.has(tag));
+    const rendered = await runWithSsrData({ ...state, failure: state.failure ?? undefined }, () =>
+      renderPageTemplate(template)
+    );
+    const added = expandHydratedElementTags(rendered.elements).filter((tag) => !knownTags.has(tag));
     for (const tag of added) knownTags.add(tag);
     const modules: Record<string, string> = {};
     const styles = new Set<string>();
     for (const tag of added) {
-      const ctor = customElements.get(tag) as { hydrate?: boolean; lithonoStyles?: string[] } | undefined;
+      const ctor = customElements.get(tag) as
+        { hydrate?: boolean; lithonoStyles?: string[] } | undefined;
       for (const style of ctor?.lithonoStyles ?? []) styles.add(style);
       const entry = registry.get(tag);
       if (entry && ctor?.hydrate !== false) modules[tag] = toPublicModulePath(entry.id);
@@ -394,8 +433,12 @@ function createRegionRenderer(
     const moduleIds = Object.values(modules);
     if (!moduleIds.length && !styles.size) return rendered.chunks.join('');
     const assets = resolvePageAssets(moduleIds, registry, [...styles]);
-    const links = assets.stylesheets.map(href => `<link data-lithono-region-style rel="stylesheet" href="${escapeHtml(href)}">`).join('');
-    const imports = moduleIds.length ? `<template data-lithono-modules="${escapeHtml(JSON.stringify(modules))}"></template>` : '';
+    const links = assets.stylesheets
+      .map((href) => `<link data-lithono-region-style rel="stylesheet" href="${escapeHtml(href)}">`)
+      .join('');
+    const imports = moduleIds.length
+      ? `<template data-lithono-modules="${escapeHtml(JSON.stringify(modules))}"></template>`
+      : '';
     return links + imports + rendered.chunks.join('');
   };
 }
@@ -412,14 +455,21 @@ async function renderRoute(
   error?: unknown,
   lazyElements = false
 ) {
-  const ctx = buildRequestContext(c, params, locals, { error, url: failure ? pageUrlForRevalidate(c) : undefined });
+  const ctx = buildRequestContext(c, params, locals, {
+    error,
+    url: failure ? pageUrlForRevalidate(c) : undefined,
+  });
   const isRevalidateRequest =
-    c.req.header('X-Lithono-Revalidate') === '1' || (wantsJson(c) && Boolean(c.req.header('X-Lithono-Revalidate')));
+    c.req.header('X-Lithono-Revalidate') === '1' ||
+    (wantsJson(c) && Boolean(c.req.header('X-Lithono-Revalidate')));
   const mountedHeader = c.req.header('X-Lithono-Mounted-Layouts');
   const navOpts: LayoutNavigationContext | undefined =
     !isRevalidateRequest && !failure && mountedHeader
       ? {
-          mountedLayouts: mountedHeader.split(',').map((s) => s.trim()).filter(Boolean),
+          mountedLayouts: mountedHeader
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
           fromPath: c.req.header('X-Lithono-From') || undefined,
           clientAuthKey: c.req.header('X-Lithono-Auth-Key') ?? '',
         }
@@ -432,7 +482,9 @@ async function renderRoute(
   const updates = jobs.length ? regionFrames(jobs, c.req.raw.signal, renderRegion) : undefined;
 
   const existingVary = c.res.headers.get('Vary');
-  const varyValues = new Set((existingVary ? existingVary.split(',') : []).map((v) => v.trim()).filter(Boolean));
+  const varyValues = new Set(
+    (existingVary ? existingVary.split(',') : []).map((v) => v.trim()).filter(Boolean)
+  );
   varyValues.add('X-Lithono-Mounted-Layouts');
   varyValues.add('X-Lithono-Auth-Key');
 
@@ -454,12 +506,14 @@ async function renderRoute(
   const layoutData = state.layoutData;
 
   const meta: PageMeta = route.page.meta
-    ? (route.page.meta as (ctx: {
-        data: unknown;
-        params: Record<string, string>;
-        url: URL;
-        error?: unknown;
-      }) => PageMeta)({
+    ? (
+        route.page.meta as (ctx: {
+          data: unknown;
+          params: Record<string, string>;
+          url: URL;
+          error?: unknown;
+        }) => PageMeta
+      )({
         data: pageData,
         params,
         url: ctx.url,
@@ -502,7 +556,18 @@ async function renderRoute(
       );
     }
   }
-  const elementTags = expandElementTags([...rendered.elements, ...cachedTemplateTags(route)]);
+  const shellTags = new Set<string>([
+    ...(route.pageElement ? [route.pageElement.tagName] : []),
+    ...route.layouts.map((l) => l.element.tagName),
+  ]);
+  const elementTags = expandHydratedElementTags(
+    [
+      ...rendered.elements,
+      ...(route.hydrate ? (route.pageElement?.childTags ?? []) : []),
+      ...route.layouts.filter((l) => l.element.hydrate).flatMap((l) => l.element.childTags ?? []),
+    ],
+    shellTags
+  );
   for (const tag of elementTags) knownTags.add(tag);
   const styles = collectStyles(
     route,
@@ -514,23 +579,53 @@ async function renderRoute(
   const hydrateModules = collectHydrateModules(route, rendered.elements, registry);
   const assets = resolvePageAssets(hydrateModules, registry, styles);
 
+  const anyRenderedUsesPageData = elementTags.some((tag) => {
+    const ctor = customElements.get(tag) as { lithonoUsesPageData?: boolean } | undefined;
+    return Boolean(ctor?.lithonoUsesPageData);
+  });
+  let serializedPageData = pageData;
+  const clientDataKeys = route.pageElement?.clientDataKeys;
+  if (
+    !route.hydrate &&
+    Array.isArray(clientDataKeys) &&
+    !anyRenderedUsesPageData &&
+    pageData !== null &&
+    typeof pageData === 'object' &&
+    !Array.isArray(pageData)
+  ) {
+    if (clientDataKeys.length === 0) {
+      serializedPageData = null;
+    } else {
+      const record = pageData as Record<string, unknown>;
+      const pruned: Record<string, unknown> = {};
+      for (const key of clientDataKeys) {
+        if (key in record) pruned[key] = record[key];
+      }
+      serializedPageData = pruned;
+    }
+  }
+
   const data: LithonoData = {
     streamId: state.streamId,
     route: route.pattern,
     path: ctx.url.pathname,
     params,
-    data: pageData,
+    data: serializedPageData,
     layoutData,
     actions: state.actions,
     elements: hydrateModules,
-    hydrationTags: [...new Set([
-      ...(route.hydrate && route.pageElement ? [route.pageElement.tagName] : []),
-      ...route.layouts.filter(layout => layout.element.hydrate || route.hydrate).map(layout => layout.element.tagName),
-      ...elementTags.filter(tag => {
-        const entry = registry.get(tag);
-        return entry && hydrateModules.includes(toPublicModulePath(entry.id));
-      }),
-    ])],
+    hydrationTags: [
+      ...new Set([
+        ...(route.hydrate && route.pageElement ? [route.pageElement.tagName] : []),
+        ...route.layouts
+          .filter((layout) => layout.element.hydrate)
+          .map((layout) => layout.element.tagName),
+        ...elementTags.filter((tag) => {
+          const entry = registry.get(tag);
+          return entry && hydrateModules.includes(toPublicModulePath(entry.id));
+        }),
+      ]),
+    ],
     pageTag: route.pageElement?.tagName ?? '',
     layoutTags: route.layouts.map((layout) => layout.element.tagName),
     hydrate: route.hydrate,
@@ -554,6 +649,7 @@ async function renderRoute(
     lang: options.head?.lang,
     inline: options.inline,
     viewTransitions: options.viewTransitions,
+    speculationRules: options.speculationRules,
     data,
   });
 }
@@ -571,7 +667,9 @@ async function renderSpecial(
 ) {
   const special = route[which];
   if (!special?.element) {
-    return which === 'notFound' ? c.text('Not Found', 404) : handleError(c, error ?? new Error('Error'));
+    return which === 'notFound'
+      ? c.text('Not Found', 404)
+      : handleError(c, error ?? new Error('Error'));
   }
   const ghost: ResolvedRoute = {
     ...route,
@@ -598,16 +696,22 @@ export function createLithonoApp(options: LithonoAppOptions = {}) {
       options.inline === undefined ||
       options.viewTransitions === undefined ||
       options.historyCache === undefined ||
+      options.speculationRules === undefined ||
       options.logging === undefined ||
       options.buildId === undefined
     ) {
-      const config = import.meta.env?.DEV ? await (await import('../config.ts')).loadLithonoConfig() : productionDocument;
-      options.inline ??= config.inline ?? 'styles';
+      const config = import.meta.env?.DEV
+        ? await (await import('../config.ts')).loadLithonoConfig()
+        : productionDocument;
+      options.inline ??= config.inline ?? 'hybrid';
       if (options.viewTransitions === undefined && config.viewTransitions !== undefined) {
         options.viewTransitions = config.viewTransitions;
       }
       if (options.historyCache === undefined && config.historyCache !== undefined) {
         options.historyCache = config.historyCache;
+      }
+      if (options.speculationRules === undefined && config.speculationRules !== undefined) {
+        options.speculationRules = config.speculationRules;
       }
       if (options.logging === undefined && config.logging !== undefined) {
         options.logging = config.logging;
@@ -628,7 +732,12 @@ export function createLithonoApp(options: LithonoAppOptions = {}) {
     }
 
     const loadLazy = (
-      discover as { loadLazyPageModules?: () => Record<string, () => Promise<import('./routes.ts').GraphModule>> }
+      discover as {
+        loadLazyPageModules?: () => Record<
+          string,
+          () => Promise<import('./routes.ts').GraphModule>
+        >;
+      }
     ).loadLazyPageModules;
     const elementModules = discover.loadElementModules();
     const registry = buildElementRegistry(elementModules);
@@ -668,7 +777,9 @@ export function createLithonoApp(options: LithonoAppOptions = {}) {
               const ctx = buildRequestContext(c, params, locals, { url: pageUrlForRevalidate(c) });
               const jobs: RegionJob[] = [];
               const state = await loadState(route, ctx, options, undefined, jobs);
-              const updates = jobs.length ? regionFrames(jobs, c.req.raw.signal, createRegionRenderer(state, registry)) : undefined;
+              const updates = jobs.length
+                ? regionFrames(jobs, c.req.raw.signal, createRegionRenderer(state, registry))
+                : undefined;
               return collectRefresh(state, updates);
             },
           });
@@ -696,7 +807,18 @@ export function createLithonoApp(options: LithonoAppOptions = {}) {
           return c.text('Not Found', 404);
         }
 
-        return await renderRoute(c, route, params, locals, registry, options, undefined, 200, undefined, lazyElements);
+        return await renderRoute(
+          c,
+          route,
+          params,
+          locals,
+          registry,
+          options,
+          undefined,
+          200,
+          undefined,
+          lazyElements
+        );
       } catch (error) {
         if (error instanceof Response) return error;
         if (error instanceof HttpError && error.status === 404) {
@@ -704,7 +826,17 @@ export function createLithonoApp(options: LithonoAppOptions = {}) {
         }
         console.error(`Lithono: ${c.req.method} ${c.req.path} failed`, error);
         if (route.error) {
-          return renderSpecial(c, route, params, locals, registry, options, 'error', error instanceof HttpError ? error.status : 500, error);
+          return renderSpecial(
+            c,
+            route,
+            params,
+            locals,
+            registry,
+            options,
+            'error',
+            error instanceof HttpError ? error.status : 500,
+            error
+          );
         }
         return handleError(c, error);
       }
@@ -730,7 +862,9 @@ export function createLithonoApp(options: LithonoAppOptions = {}) {
         inner.all(desc.honoPath, async (c) => {
           const route = await resolveLazyRoute(desc);
           await ensureRouteElements(route, registry, true);
-          return runMiddlewareChain(route.middlewares, c, () => handleResolvedRoute(c, route, true));
+          return runMiddlewareChain(route.middlewares, c, () =>
+            handleResolvedRoute(c, route, true)
+          );
         });
       }
     } else {

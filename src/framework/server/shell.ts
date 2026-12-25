@@ -1,9 +1,15 @@
 import type { regionFrames } from './regions.ts';
 import { streamMediaType, type RegionFrame } from '../streaming.ts';
 import type { Context } from 'hono';
-import type { InlinePolicy, LithonoData, PageMeta, ViewTransitionsConfig } from '../types.ts';
+import type {
+  InlinePolicy,
+  LithonoData,
+  PageMeta,
+  SpeculationRulesConfig,
+  ViewTransitionsConfig,
+} from '../types.ts';
 import type { ResolvedAssets } from './assets.ts';
-import { productionDocument } from './production.ts';
+import { productionDocument, resolveProductionStyle } from './production.ts';
 import { deliveryContexts } from './region-context.ts';
 import {
   DEFAULT_APP_HTML,
@@ -15,11 +21,54 @@ import {
   readCssFileEntries,
 } from './document.ts';
 
+const HYBRID_INLINE_MAX_BYTES = 4096;
+const SHARED_LINKED_SHEET_RE =
+  /(?:^|\/)(?:layout|ui-sdk|tokens|utilities|base|reset)(?:-[A-Za-z0-9_-]+)?\.css$/;
+
+function shouldLinkInHybrid(href: string, cssText: string): boolean {
+  if (SHARED_LINKED_SHEET_RE.test(href)) return true;
+  return TEXT_ENCODER.encode(cssText).byteLength >= HYBRID_INLINE_MAX_BYTES;
+}
+
+function buildSpeculationRulesMarkup(config?: SpeculationRulesConfig): string {
+  if (!config) return '';
+  const opts = typeof config === 'object' ? config : {};
+  const eagerness = opts.eagerness ?? 'moderate';
+  const excludedPaths = [
+    '/api/*',
+    '/*logout*',
+    '/*signout*',
+    '/*\\?*_action=*',
+    ...(opts.excludePaths ?? []),
+  ];
+  const rules = {
+    prefetch: [
+      {
+        where: {
+          and: [
+            { href_matches: '/*' },
+            ...excludedPaths.map((pattern) => ({ not: { href_matches: pattern } })),
+            {
+              not: {
+                selector_matches:
+                  '[data-lithono-no-prefetch], [download], [target], [rel~=external]',
+              },
+            },
+          ],
+        },
+        eagerness,
+      },
+    ],
+  };
+  return `\n  <script type="speculationrules">${jsonForScript(rules)}</script>`;
+}
+
 function headMarkup(
   meta: PageMeta,
   assets: ResolvedAssets,
   inline: InlinePolicy,
-  crossDocumentViewTransitions = false
+  crossDocumentViewTransitions = false,
+  speculationRules?: SpeculationRulesConfig
 ): string {
   const description = meta.description
     ? `  <meta name="description" content="${escapeHtml(meta.description)}">\n`
@@ -27,27 +76,74 @@ function headMarkup(
   const title = `  <title>${escapeHtml(meta.title)}</title>\n`;
   const styles: string[] = [];
   const linked = new Set(assets.linkedStylesheets ?? []);
-  const inlineHrefs = assets.stylesheets.filter((href) => !linked.has(href));
-  if (inline !== 'none') {
-    if (import.meta.env?.PROD || Object.keys(productionDocument.styles).length > 0) {
-      const routeCss = inlineHrefs
-        .map((href) => {
-          const style = productionDocument.styles[href];
-          if (!style) throw new Error(`Lithono: missing built CSS: ${href}`);
-          return style.text;
-        })
-        .join('\n');
-      if (routeCss.trim()) styles.push(`  <style data-lithono-css>${cssForStyleTag(routeCss)}</style>`);
+  const candidateHrefs = assets.stylesheets.filter((href) => !linked.has(href));
+  const isProdStyles =
+    Boolean(import.meta.env?.PROD) || Object.keys(productionDocument.styles).length > 0;
+
+  if (inline === 'hybrid') {
+    const hybridLinked: string[] = [];
+    const hybridInline: Array<{ href: string; css: string }> = [];
+    if (isProdStyles) {
+      for (const href of candidateHrefs) {
+        const style = resolveProductionStyle(href);
+        if (!style) throw new Error(`Lithono: missing built CSS: ${href}`);
+        if (shouldLinkInHybrid(style.href, style.text)) {
+          hybridLinked.push(style.href);
+        } else if (style.text.trim()) {
+          hybridInline.push({ href: style.href, css: style.text });
+        }
+      }
     } else {
-      for (const entry of readCssFileEntries(inlineHrefs)) {
-        styles.push(
-          `  <style data-lithono-css data-lithono-css-href="${escapeHtml(entry.href)}">${cssForStyleTag(entry.css)}</style>`
-        );
+      for (const entry of readCssFileEntries(candidateHrefs)) {
+        if (shouldLinkInHybrid(entry.href, entry.css)) {
+          hybridLinked.push(entry.href);
+        } else {
+          hybridInline.push(entry);
+        }
       }
     }
-  }
-  for (const href of assets.stylesheets.filter((href) => inline === 'none' || linked.has(href))) {
-    styles.push(`  <link rel="stylesheet" href="${escapeHtml(href)}">`);
+    for (const href of [...hybridLinked, ...assets.stylesheets.filter((h) => linked.has(h))]) {
+      styles.push(`  <link rel="stylesheet" href="${escapeHtml(href)}">`);
+    }
+    for (const entry of hybridInline) {
+      styles.push(
+        `  <style data-lithono-css data-lithono-css-href="${escapeHtml(entry.href)}">${cssForStyleTag(entry.css)}</style>`
+      );
+    }
+  } else {
+    if (inline !== 'none') {
+      if (isProdStyles && inline === 'styles') {
+        for (const href of candidateHrefs) {
+          const style = resolveProductionStyle(href);
+          if (!style) throw new Error(`Lithono: missing built CSS: ${href}`);
+          if (style.text.trim()) {
+            styles.push(
+              `  <style data-lithono-css data-lithono-css-href="${escapeHtml(style.href)}">${cssForStyleTag(style.text)}</style>`
+            );
+          }
+        }
+      } else if (isProdStyles) {
+        const routeCss = candidateHrefs
+          .map((href) => {
+            const style = resolveProductionStyle(href);
+            if (!style) throw new Error(`Lithono: missing built CSS: ${href}`);
+            return style.text;
+          })
+          .join('\n');
+        if (routeCss.trim()) {
+          styles.push(`  <style data-lithono-css>${cssForStyleTag(routeCss)}</style>`);
+        }
+      } else {
+        for (const entry of readCssFileEntries(candidateHrefs)) {
+          styles.push(
+            `  <style data-lithono-css data-lithono-css-href="${escapeHtml(entry.href)}">${cssForStyleTag(entry.css)}</style>`
+          );
+        }
+      }
+    }
+    for (const href of assets.stylesheets.filter((href) => inline === 'none' || linked.has(href))) {
+      styles.push(`  <link rel="stylesheet" href="${escapeHtml(href)}">`);
+    }
   }
   if (crossDocumentViewTransitions) {
     styles.push('  <style data-lithono-view-transitions>@view-transition{navigation:auto}</style>');
@@ -55,7 +151,8 @@ function headMarkup(
   const preloads = assets.modulePreloads
     .map((href) => `  <link rel="modulepreload" href="${escapeHtml(href)}">`)
     .join('\n');
-  return `${title}${description}${styles.join('\n')}\n${preloads}`;
+  const speculation = buildSpeculationRulesMarkup(speculationRules);
+  return `${title}${description}${styles.join('\n')}\n${preloads}${speculation}`;
 }
 
 type Updates = ReturnType<typeof regionFrames>;
@@ -89,7 +186,14 @@ function splitEnvelope(envelope: string, lang: string): SplitEnvelope {
   const metaAt = rawPrefix.indexOf('<!--lithono:meta-->');
   const entry: SplitEnvelope =
     metaAt === -1
-      ? { prefix: rawPrefix, afterBody, suffix, hasMeta: false, metaBefore: rawPrefix, metaAfter: '' }
+      ? {
+          prefix: rawPrefix,
+          afterBody,
+          suffix,
+          hasMeta: false,
+          metaBefore: rawPrefix,
+          metaAfter: '',
+        }
       : {
           prefix: rawPrefix,
           afterBody,
@@ -104,25 +208,34 @@ function splitEnvelope(envelope: string, lang: string): SplitEnvelope {
 }
 
 function bodyResponse(c: Context, parts: AsyncGenerator<string>, updates?: Updates) {
-  return c.body(new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        const result = await parts.next();
-        if (result.done) controller.close();
-        else controller.enqueue(TEXT_ENCODER.encode(result.value));
-      } catch (error) {
-        updates?.cancel();
-        controller.error(error);
-      }
-    },
-    cancel() {
-      updates?.cancel();
-      return parts.return(undefined).then(() => {});
-    },
-  }, { highWaterMark: 0 }));
+  return c.body(
+    new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          try {
+            const result = await parts.next();
+            if (result.done) controller.close();
+            else controller.enqueue(TEXT_ENCODER.encode(result.value));
+          } catch (error) {
+            updates?.cancel();
+            controller.error(error);
+          }
+        },
+        cancel() {
+          updates?.cancel();
+          return parts.return(undefined).then(() => {});
+        },
+      },
+      { highWaterMark: 0 }
+    )
+  );
 }
 
-export function frameResponse(c: Context, first: { shell: string } | { state: unknown }, updates: Updates) {
+export function frameResponse(
+  c: Context,
+  first: { shell: string } | { state: unknown },
+  updates: Updates
+) {
   c.header('Content-Type', streamMediaType);
   c.header('X-Content-Type-Options', 'nosniff');
   async function* parts() {
@@ -136,8 +249,12 @@ export function frameResponse(c: Context, first: { shell: string } | { state: un
 // preceding batch has been parsed, even across arbitrary network boundaries.
 function documentFrame(id: string, frame: RegionFrame, context?: string[]) {
   const attrs = `data-lithono-delivery="${escapeHtml(id)}" data-region="${escapeHtml(frame.region)}" data-kind="${frame.type}"`;
-  let body = 'html' in frame ? frame.html : frame.type === 'value'
-    ? `<script type="application/json">${jsonForScript(frame.value)}</script>` : '';
+  let body =
+    'html' in frame
+      ? frame.html
+      : frame.type === 'value'
+        ? `<script type="application/json">${jsonForScript(frame.value)}</script>`
+        : '';
   if (context) {
     for (let i = context.length - 1; i >= 0; i--) {
       const tag = context[i];
@@ -158,6 +275,7 @@ export function streamPageResponse(
     lang?: string;
     inline?: InlinePolicy;
     viewTransitions?: ViewTransitionsConfig;
+    speculationRules?: SpeculationRulesConfig;
     importScript?: string;
     envelope?: string;
   }
@@ -168,8 +286,9 @@ export function streamPageResponse(
     data,
     assets,
     lang = 'en',
-    inline = 'styles',
+    inline = 'hybrid',
     viewTransitions,
+    speculationRules,
     importScript,
     envelope = loadAppHtml(),
   } = options;
@@ -187,7 +306,13 @@ export function streamPageResponse(
     viewTransitions.enabled !== false &&
     Boolean(viewTransitions.crossDocument);
   const split = splitEnvelope(envelope, lang);
-  const head = headMarkup(meta, documentAssets, inline, crossDocumentViewTransitions);
+  const head = headMarkup(
+    meta,
+    documentAssets,
+    inline,
+    crossDocumentViewTransitions,
+    speculationRules
+  );
   const prefix = split.hasMeta ? split.metaBefore + head + split.metaAfter : split.prefix;
 
   const scripts = documentDataAndScripts(data, documentAssets, importScript);
