@@ -188,6 +188,7 @@ export interface LithonoData {
   mcp?: WebMcpPageConfig;
   viewTransitions?: ViewTransitionsConfig;
   historyCache?: HistoryCacheConfig;
+  prefetch?: PrefetchConfig;
   routeCache?: boolean;
   buildId?: string;
   user?: { id: string; email: string; name: string } | null;
@@ -234,6 +235,21 @@ export interface HistoryCacheOptions {
 }
 
 export type HistoryCacheConfig = boolean | HistoryCacheOptions;
+
+export type PrefetchStrategy = 'hover' | 'tap';
+
+export interface PrefetchOptions {
+  /** When to prefetch internal links (`'hover'` = debounced hover/focus + tap; `'tap'` = pointerdown only). Default: `'hover'`. */
+  strategy?: PrefetchStrategy;
+  /** Hover debounce delay in ms before starting a prefetch request (default: 80). */
+  delayMs?: number;
+  /** Maximum number of in-flight/cached prefetched responses kept in memory (default: 6). */
+  maxEntries?: number;
+  /** Maximum age in ms before an unused prefetched response expires and is aborted (default: 15_000). */
+  maxAgeMs?: number;
+}
+
+export type PrefetchConfig = boolean | PrefetchStrategy | PrefetchOptions;
 
 export interface SpeculationRulesOptions {
   /** Chromium speculation eagerness (default: `'moderate'` — prefetches on hover/pointerdown). */

@@ -4,6 +4,7 @@ export const productionDocument: {
   inline?: import('../types.ts').InlinePolicy;
   viewTransitions?: import('../types.ts').ViewTransitionsConfig;
   historyCache?: import('../types.ts').HistoryCacheConfig;
+  prefetch?: import('../types.ts').PrefetchConfig;
   speculationRules?: import('../types.ts').SpeculationRulesConfig;
   logging?: boolean;
   buildId?: string;

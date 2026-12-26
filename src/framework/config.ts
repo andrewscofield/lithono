@@ -5,6 +5,7 @@ import type { LithonoAdapter } from './adapters/index.ts';
 import type {
   HistoryCacheConfig,
   InlinePolicy,
+  PrefetchConfig,
   SpeculationRulesConfig,
   ViewTransitionsConfig,
 } from './types.ts';
@@ -56,6 +57,8 @@ export interface LithonoConfig {
   viewTransitions?: ViewTransitionsConfig;
   /** Enable in-memory Back/Forward route snapshot cache for instant scroll & state restoration on `popstate`. */
   historyCache?: HistoryCacheConfig;
+  /** Enable opt-in SPA router prefetching (`'hover'` = debounced hover/focus + pointerdown; `'tap'` = pointerdown only). */
+  prefetch?: PrefetchConfig;
   /** Emit progressive Chromium `<script type="speculationrules">` for safe internal GET link prefetching. */
   speculationRules?: SpeculationRulesConfig;
   /** Enable per-request HTTP logging middleware (defaults to `true` in development, `false` in production). */

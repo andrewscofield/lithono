@@ -12,6 +12,7 @@ import type {
   LithonoPlugin,
   Locals,
   PageMeta,
+  PrefetchConfig,
   RequestContext,
   SchemaOptions,
   SpeculationRulesConfig,
@@ -71,6 +72,7 @@ export interface LithonoAppOptions {
   inline?: InlinePolicy;
   viewTransitions?: ViewTransitionsConfig;
   historyCache?: HistoryCacheConfig;
+  prefetch?: PrefetchConfig;
   speculationRules?: SpeculationRulesConfig;
   /** Enable per-request HTTP logging middleware (defaults to `true` in development, `false` in production). */
   logging?: boolean;
@@ -632,6 +634,7 @@ async function renderRoute(
     ...(route.page.mcp !== undefined ? { mcp: route.page.mcp } : {}),
     ...(options.viewTransitions !== undefined ? { viewTransitions: options.viewTransitions } : {}),
     ...(options.historyCache !== undefined ? { historyCache: options.historyCache } : {}),
+    ...(options.prefetch !== undefined ? { prefetch: options.prefetch } : {}),
     ...(route.page.cache === false ? { routeCache: false } : {}),
     ...(options.buildId ? { buildId: options.buildId } : {}),
     ...publicData,
@@ -696,6 +699,7 @@ export function createLithonoApp(options: LithonoAppOptions = {}) {
       options.inline === undefined ||
       options.viewTransitions === undefined ||
       options.historyCache === undefined ||
+      options.prefetch === undefined ||
       options.speculationRules === undefined ||
       options.logging === undefined ||
       options.buildId === undefined
@@ -709,6 +713,9 @@ export function createLithonoApp(options: LithonoAppOptions = {}) {
       }
       if (options.historyCache === undefined && config.historyCache !== undefined) {
         options.historyCache = config.historyCache;
+      }
+      if (options.prefetch === undefined && config.prefetch !== undefined) {
+        options.prefetch = config.prefetch;
       }
       if (options.speculationRules === undefined && config.speculationRules !== undefined) {
         options.speculationRules = config.speculationRules;

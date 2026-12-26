@@ -859,7 +859,7 @@ export function lithono(options?: LithonoConfig): Plugin {
           }
         }
         return [
-          `export const productionDocument = ${JSON.stringify({ envelope: loadAppHtml(root), inline: elementConfig.inline ?? 'hybrid', buildId, ...(elementConfig.viewTransitions !== undefined ? { viewTransitions: elementConfig.viewTransitions } : {}), ...(elementConfig.historyCache !== undefined ? { historyCache: elementConfig.historyCache } : {}), ...(elementConfig.speculationRules !== undefined ? { speculationRules: elementConfig.speculationRules } : {}), ...(elementConfig.logging !== undefined ? { logging: elementConfig.logging } : {}), manifest, styles, styleAliases })};`,
+          `export const productionDocument = ${JSON.stringify({ envelope: loadAppHtml(root), inline: elementConfig.inline ?? 'hybrid', buildId, ...(elementConfig.viewTransitions !== undefined ? { viewTransitions: elementConfig.viewTransitions } : {}), ...(elementConfig.historyCache !== undefined ? { historyCache: elementConfig.historyCache } : {}), ...(elementConfig.prefetch !== undefined ? { prefetch: elementConfig.prefetch } : {}), ...(elementConfig.speculationRules !== undefined ? { speculationRules: elementConfig.speculationRules } : {}), ...(elementConfig.logging !== undefined ? { logging: elementConfig.logging } : {}), manifest, styles, styleAliases })};`,
           `export function resolveProductionStyle(key) {`,
           `  const canonical = productionDocument.styleAliases?.[key] ?? key;`,
           `  const entry = productionDocument.styles[canonical] ?? productionDocument.styles[key];`,

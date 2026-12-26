@@ -206,3 +206,54 @@ test('router skips view transition under prefers-reduced-motion while still firi
 
   expect(finished).toEqual({ skipped: true, hasTransition: false, startCalled: false });
 });
+
+test('router hover and tap prefetch warm responses once and reuse them on navigation', async ({ page }) => {
+  await page.goto('/phase2/alpha?rev=0');
+  await page.waitForFunction(() => !!customElements.get('phase2-page') && !document.querySelector('[defer-hydration]'));
+
+  const requests: Array<{ url: string; prefetch: string | null }> = [];
+  page.on('request', (req) => {
+    const pathname = new URL(req.url()).pathname;
+    if (pathname === '/phase2/beta' || pathname === '/phase2/gamma') {
+      requests.push({ url: req.url(), prefetch: req.headers()['x-lithono-prefetch'] ?? null });
+    }
+  });
+
+  await page.evaluate(() => {
+    const hoverLink = document.createElement('a');
+    hoverLink.id = 'hover-prefetch-link';
+    hoverLink.href = '/phase2/beta?rev=10';
+    hoverLink.setAttribute('data-lithono-prefetch', 'hover');
+    hoverLink.textContent = 'Hover Beta';
+    document.body.append(hoverLink);
+
+    const tapLink = document.createElement('a');
+    tapLink.id = 'tap-prefetch-link';
+    tapLink.href = '/phase2/gamma?rev=20';
+    tapLink.setAttribute('data-lithono-prefetch', 'tap');
+    tapLink.textContent = 'Tap Gamma';
+    document.body.append(tapLink);
+  });
+
+  // Hovering triggers one debounced prefetch request.
+  await page.locator('#hover-prefetch-link').hover();
+  await page.waitForTimeout(180);
+  expect(requests.filter((r) => r.url.includes('/phase2/beta'))).toHaveLength(1);
+  expect(requests.find((r) => r.url.includes('/phase2/beta'))?.prefetch).toBe('1');
+
+  // Clicking reuses the prefetched response without issuing a duplicate fetch.
+  await page.locator('#hover-prefetch-link').click();
+  await page.waitForURL('**/phase2/beta?rev=10');
+  await expect(page.locator('phase2-page h1')).toHaveText('revision 10');
+  expect(requests.filter((r) => r.url.includes('/phase2/beta'))).toHaveLength(1);
+
+  // Hovering a tap-only link does NOT prefetch, while clicking (pointerdown) prefetches & reuses once.
+  await page.locator('#tap-prefetch-link').hover();
+  await page.waitForTimeout(180);
+  expect(requests.filter((r) => r.url.includes('/phase2/gamma'))).toHaveLength(0);
+
+  await page.locator('#tap-prefetch-link').click();
+  await page.waitForURL('**/phase2/gamma?rev=20');
+  await expect(page.locator('phase2-page h1')).toHaveText('revision 20');
+  expect(requests.filter((r) => r.url.includes('/phase2/gamma'))).toHaveLength(1);
+});

@@ -1,4 +1,10 @@
-import type { HistoryCacheConfig, LithonoData, ViewTransitionsConfig } from '../types.ts';
+import type {
+  HistoryCacheConfig,
+  LithonoData,
+  PrefetchConfig,
+  PrefetchStrategy,
+  ViewTransitionsConfig,
+} from '../types.ts';
 import {
   applyRevalidate,
   beginStateRequest,
@@ -86,9 +92,30 @@ interface RouteCacheEntry {
 
 const DEFAULT_HISTORY_CACHE_MAX_ENTRIES = 5;
 const DEFAULT_HISTORY_CACHE_MAX_AGE_MS = 5 * 60 * 1000;
+const DEFAULT_PREFETCH_DELAY_MS = 80;
+const DEFAULT_PREFETCH_MAX_ENTRIES = 6;
+const DEFAULT_PREFETCH_MAX_AGE_MS = 15_000;
+const TRANSITION_HYDRATE_CAP_MS = 600;
+
+interface PrefetchEntry {
+  href: string;
+  responsePromise: Promise<Response>;
+  controller: AbortController;
+  mountedLayoutsKey: string;
+  authKey: string;
+  createdAt: number;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+interface SwapHandle {
+  finalize: () => void;
+  settled: Promise<void>;
+  active: boolean;
+}
 
 let navigateRoute: ((href: string, options?: NavigateOptions) => Promise<void>) | undefined;
 let clearCacheHandler: ((predicate?: (href: string) => boolean) => void) | undefined;
+let prefetchHandler: ((href: string) => void) | undefined;
 
 export function isRouterActive(): boolean {
   return navigateRoute !== undefined;
@@ -97,6 +124,11 @@ export function isRouterActive(): boolean {
 /** Clear cached Back/Forward route snapshots (all entries, or entries matching `predicate`). */
 export function clearRouteCache(predicate?: (href: string) => boolean): void {
   clearCacheHandler?.(predicate);
+}
+
+/** Speculatively prefetch a same-origin route so the next click starts navigating immediately. */
+export function prefetchRoute(href: string): void {
+  prefetchHandler?.(href);
 }
 
 /** Same-origin route transitions share the shell; external destinations use the browser. */
@@ -180,6 +212,116 @@ function resolveHistoryCacheConfig(config: HistoryCacheConfig | undefined): {
       ? config.maxAgeMs
       : DEFAULT_HISTORY_CACHE_MAX_AGE_MS;
   return { enabled, maxEntries, maxAgeMs };
+}
+
+function resolvePrefetchConfig(config: PrefetchConfig | undefined): {
+  enabled: boolean;
+  strategy: PrefetchStrategy;
+  delayMs: number;
+  maxEntries: number;
+  maxAgeMs: number;
+} {
+  if (config === true || config === 'hover') {
+    return {
+      enabled: true,
+      strategy: 'hover',
+      delayMs: DEFAULT_PREFETCH_DELAY_MS,
+      maxEntries: DEFAULT_PREFETCH_MAX_ENTRIES,
+      maxAgeMs: DEFAULT_PREFETCH_MAX_AGE_MS,
+    };
+  }
+  if (config === 'tap') {
+    return {
+      enabled: true,
+      strategy: 'tap',
+      delayMs: DEFAULT_PREFETCH_DELAY_MS,
+      maxEntries: DEFAULT_PREFETCH_MAX_ENTRIES,
+      maxAgeMs: DEFAULT_PREFETCH_MAX_AGE_MS,
+    };
+  }
+  if (typeof config === 'object' && config !== null) {
+    return {
+      enabled: true,
+      strategy: config.strategy ?? 'hover',
+      delayMs:
+        typeof config.delayMs === 'number' && config.delayMs >= 0
+          ? config.delayMs
+          : DEFAULT_PREFETCH_DELAY_MS,
+      maxEntries:
+        typeof config.maxEntries === 'number' && config.maxEntries > 0
+          ? Math.floor(config.maxEntries)
+          : DEFAULT_PREFETCH_MAX_ENTRIES,
+      maxAgeMs:
+        typeof config.maxAgeMs === 'number' && config.maxAgeMs > 0
+          ? config.maxAgeMs
+          : DEFAULT_PREFETCH_MAX_AGE_MS,
+    };
+  }
+  return {
+    enabled: false,
+    strategy: 'hover',
+    delayMs: DEFAULT_PREFETCH_DELAY_MS,
+    maxEntries: DEFAULT_PREFETCH_MAX_ENTRIES,
+    maxAgeMs: DEFAULT_PREFETCH_MAX_AGE_MS,
+  };
+}
+
+function parsePrefetchAttr(el: Element | null | undefined): PrefetchStrategy | false | undefined {
+  if (!el || !el.hasAttribute('data-lithono-prefetch')) return undefined;
+  const raw = el.getAttribute('data-lithono-prefetch')?.trim().toLowerCase() ?? '';
+  if (raw === 'false' || raw === 'off' || raw === 'none') return false;
+  if (raw === 'tap') return 'tap';
+  if (!raw || raw === 'true' || raw === 'hover' || raw === 'intent') return 'hover';
+  return undefined;
+}
+
+function resolveLinkPrefetchStrategy(
+  link: HTMLAnchorElement,
+  config: PrefetchConfig | undefined
+): PrefetchStrategy | null {
+  const attr = parsePrefetchAttr(link);
+  if (attr === false) return null;
+  if (attr) return attr;
+  const resolved = resolvePrefetchConfig(config);
+  return resolved.enabled ? resolved.strategy : null;
+}
+
+function canPrefetch(): boolean {
+  const connection = (
+    navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }
+  ).connection;
+  if (connection?.saveData) return false;
+  if (connection?.effectiveType === '2g' || connection?.effectiveType === 'slow-2g') return false;
+  return true;
+}
+
+function getMountedLayoutIds(): string[] {
+  return [...document.querySelectorAll('[data-lithono-layout-id]')]
+    .map((el) => el.getAttribute('data-lithono-layout-id'))
+    .filter((id): id is string => Boolean(id));
+}
+
+function isInternalNavigableLink(link: HTMLAnchorElement): URL | null {
+  if (
+    link.hasAttribute('download') ||
+    link.hasAttribute('data-lithono-native') ||
+    (link.target && link.target !== '_self')
+  ) {
+    return null;
+  }
+  try {
+    const url = new URL(link.href);
+    if (
+      url.origin !== location.origin ||
+      !/^https?:$/.test(url.protocol) ||
+      url.searchParams.has('_action')
+    ) {
+      return null;
+    }
+    return url;
+  } catch {
+    return null;
+  }
 }
 
 function parseTransitionAttr(el: Element | null | undefined): ViewTransitionOption | undefined {
@@ -322,6 +464,9 @@ export function startRouter(enhance: () => void): void {
   let streamingHref: string | null = null;
   const scrollPositions = new Map<string, SavedScrollPosition>();
   const routeCache = new Map<string, RouteCacheEntry>();
+  const prefetchCache = new Map<string, PrefetchEntry>();
+  let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  let hoverLink: HTMLAnchorElement | null = null;
   let committedHref = location.href;
   let lastNavIndex = currentNavigationIndex();
   history.scrollRestoration = 'manual';
@@ -330,7 +475,26 @@ export function startRouter(enhance: () => void): void {
     committedHref = location.href;
   });
 
+  const evictPrefetchEntry = (href: string, abort = true) => {
+    const entry = prefetchCache.get(href);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    prefetchCache.delete(href);
+    if (abort) entry.controller.abort();
+  };
+
+  const clearPrefetchCache = (predicate?: (href: string) => boolean) => {
+    if (!predicate) {
+      for (const key of [...prefetchCache.keys()]) evictPrefetchEntry(key, true);
+      return;
+    }
+    for (const key of [...prefetchCache.keys()]) {
+      if (predicate(key)) evictPrefetchEntry(key, true);
+    }
+  };
+
   const clearCache = (predicate?: (href: string) => boolean) => {
+    clearPrefetchCache(predicate);
     if (!predicate) {
       routeCache.clear();
       return;
@@ -340,7 +504,112 @@ export function startRouter(enhance: () => void): void {
     }
   };
 
+  const prefetch = (href: string) => {
+    if (!canPrefetch()) return;
+    let url: URL;
+    try {
+      url = new URL(href, location.href);
+    } catch {
+      return;
+    }
+    if (
+      url.origin !== location.origin ||
+      !/^https?:$/.test(url.protocol) ||
+      url.searchParams.has('_action')
+    ) {
+      return;
+    }
+    if (url.pathname === location.pathname && url.search === location.search) return;
+
+    const current = getLithonoData();
+    const cfg = resolvePrefetchConfig(current.prefetch);
+    const authKey = computeAuthKey(current.user, current.session);
+    const mountedLayouts = getMountedLayoutIds();
+    const mountedLayoutsKey = mountedLayouts.join(',');
+
+    if (routeCache.has(url.href)) return;
+    const existing = prefetchCache.get(url.href);
+    if (
+      existing &&
+      Date.now() - existing.createdAt <= cfg.maxAgeMs &&
+      existing.authKey === authKey &&
+      existing.mountedLayoutsKey === mountedLayoutsKey
+    ) {
+      return;
+    }
+    if (existing) evictPrefetchEntry(url.href, true);
+
+    while (prefetchCache.size >= cfg.maxEntries) {
+      const oldestKey = prefetchCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      evictPrefetchEntry(oldestKey, true);
+    }
+
+    const controller = new AbortController();
+    const responsePromise = fetch(url, {
+      signal: controller.signal,
+      headers: {
+        Accept: `${streamMediaType}, text/html`,
+        'X-Lithono-Prefetch': '1',
+        ...(mountedLayouts.length
+          ? {
+              'X-Lithono-Mounted-Layouts': mountedLayoutsKey,
+              'X-Lithono-From': current.path,
+              'X-Lithono-Auth-Key': authKey,
+            }
+          : {}),
+      },
+    }).then(
+      (res) => {
+        if (!res.ok) evictPrefetchEntry(url.href, false);
+        return res;
+      },
+      (err) => {
+        evictPrefetchEntry(url.href, false);
+        throw err;
+      }
+    );
+    // Avoid unhandled rejection warnings for speculative prefetches that are never consumed.
+    void responsePromise.catch(() => {});
+
+    const timer = setTimeout(() => {
+      evictPrefetchEntry(url.href, true);
+    }, cfg.maxAgeMs);
+
+    prefetchCache.set(url.href, {
+      href: url.href,
+      responsePromise,
+      controller,
+      mountedLayoutsKey,
+      authKey,
+      createdAt: Date.now(),
+      timer,
+    });
+  };
+
+  const consumePrefetch = (
+    href: string,
+    mountedLayoutsKey: string,
+    authKey: string,
+    maxAgeMs: number
+  ): PrefetchEntry | null => {
+    const entry = prefetchCache.get(href);
+    if (!entry) return null;
+    clearTimeout(entry.timer);
+    prefetchCache.delete(href);
+    if (
+      Date.now() - entry.createdAt > maxAgeMs ||
+      entry.authKey !== authKey ||
+      entry.mountedLayoutsKey !== mountedLayoutsKey
+    ) {
+      entry.controller.abort();
+      return null;
+    }
+    return entry;
+  };
+
   clearCacheHandler = clearCache;
+  prefetchHandler = prefetch;
   onRouteCacheInvalidate(() => clearCache());
 
   const saveRouteSnapshot = (
@@ -454,7 +723,7 @@ export function startRouter(enhance: () => void): void {
       toHref: string,
       transitionConfig: ViewTransitionsConfig | undefined,
       performDomSwap: (usingViewTransition: boolean) => void | Promise<void>
-    ): Promise<() => void> => {
+    ): Promise<SwapHandle> => {
       const resolved = resolveViewTransition(
         transitionConfig,
         options.viewTransition,
@@ -490,12 +759,16 @@ export function startRouter(enhance: () => void): void {
             detail: baseDetail,
           })
         );
-        return () => {
-          document.dispatchEvent(
-            new CustomEvent<LithonoTransitionEventDetail>('lithono:transition-finished', {
-              detail: { ...baseDetail, types: [], skipped: true },
-            })
-          );
+        return {
+          finalize: () => {
+            document.dispatchEvent(
+              new CustomEvent<LithonoTransitionEventDetail>('lithono:transition-finished', {
+                detail: { ...baseDetail, types: [], skipped: true },
+              })
+            );
+          },
+          settled: Promise.resolve(),
+          active: false,
         };
       }
 
@@ -552,6 +825,14 @@ export function startRouter(enhance: () => void): void {
         () => true
       );
 
+      const settled = new Promise<void>((resolve) => {
+        const cap = setTimeout(resolve, TRANSITION_HYDRATE_CAP_MS);
+        void finishedSettled.then(() => {
+          clearTimeout(cap);
+          resolve();
+        });
+      });
+
       void Promise.all([readySettled, finishedSettled, afterNavigation]).then(
         ([readySkipped, finishedFailed]) => {
           if (activeTransition === transition) {
@@ -572,7 +853,7 @@ export function startRouter(enhance: () => void): void {
         releaseFinished();
         throw error;
       }
-      return releaseFinished;
+      return { finalize: releaseFinished, settled, active: true };
     };
 
     try {
@@ -604,7 +885,7 @@ export function startRouter(enhance: () => void): void {
               fromHref,
               savedScroll
             );
-            const finalizeTransition = await executeSwap(
+            const swap = await executeSwap(
               url.href,
               cached.data.viewTransitions ?? previous.viewTransitions,
               async () => {
@@ -627,40 +908,56 @@ export function startRouter(enhance: () => void): void {
                 detail: { url: location.href, restoredFromCache: true },
               })
             );
-            finalizeTransition();
+            swap.finalize();
             return;
           }
           routeCache.delete(url.href);
         }
       }
 
-      const mountedLayouts = samePage
-        ? []
-        : [...document.querySelectorAll('[data-lithono-layout-id]')]
-            .map((el) => el.getAttribute('data-lithono-layout-id'))
-            .filter((id): id is string => Boolean(id));
-      const response = await fetch(url, {
-        signal: AbortSignal.any([controller.signal, stateSignal()]),
-        headers: samePage
-          ? { Accept: `${streamMediaType}, application/json`, 'X-Lithono-Revalidate': '1' }
-          : {
-              Accept: `${streamMediaType}, text/html`,
-              ...(mountedLayouts.length
-                ? {
-                    'X-Lithono-Mounted-Layouts': mountedLayouts.join(','),
-                    'X-Lithono-From': previous.path,
-                    'X-Lithono-Auth-Key': previousAuthKey,
-                  }
-                : {}),
-            },
-      });
+      const mountedLayouts = samePage ? [] : getMountedLayoutIds();
+      const mountedLayoutsKey = mountedLayouts.join(',');
+      const prefetchCfg = resolvePrefetchConfig(previous.prefetch);
+      const prefetched =
+        !samePage && !options.forceSwap
+          ? consumePrefetch(url.href, mountedLayoutsKey, previousAuthKey, prefetchCfg.maxAgeMs)
+          : null;
+      let response: Response;
+      if (prefetched) {
+        const abortPrefetch = () => prefetched.controller.abort();
+        controller.signal.addEventListener('abort', abortPrefetch, { once: true });
+        stateSignal().addEventListener('abort', abortPrefetch, { once: true });
+        try {
+          response = await prefetched.responsePromise;
+        } finally {
+          controller.signal.removeEventListener('abort', abortPrefetch);
+          stateSignal().removeEventListener('abort', abortPrefetch);
+        }
+      } else {
+        response = await fetch(url, {
+          signal: AbortSignal.any([controller.signal, stateSignal()]),
+          headers: samePage
+            ? { Accept: `${streamMediaType}, application/json`, 'X-Lithono-Revalidate': '1' }
+            : {
+                Accept: `${streamMediaType}, text/html`,
+                ...(mountedLayouts.length
+                  ? {
+                      'X-Lithono-Mounted-Layouts': mountedLayoutsKey,
+                      'X-Lithono-From': previous.path,
+                      'X-Lithono-Auth-Key': previousAuthKey,
+                    }
+                  : {}),
+              },
+        });
+      }
       if (!response.ok) throw new Error(`Navigation failed (${response.status})`);
       if (request !== generation || !isStateRequestCurrent(stateRequest)) return;
       if (samePage && response.redirected && new URL(response.url).pathname !== url.pathname) {
         await navigate(response.url, options);
         return;
       }
-      let finalizeTransition: () => void;
+      let swap: SwapHandle;
+      let deferredHydrate: (() => void) | undefined;
       if (
         samePage &&
         (isStreamResponse(response) ||
@@ -669,7 +966,7 @@ export function startRouter(enhance: () => void): void {
         const commit = await readRefresh(response, url.href, stateRequest);
         if (request !== generation || !isStateRequestCurrent(stateRequest)) return;
         let ranScrollInTransition = false;
-        finalizeTransition = await executeSwap(
+        swap = await executeSwap(
           url.href,
           previous.viewTransitions,
           async (usingViewTransition) => {
@@ -795,7 +1092,7 @@ export function startRouter(enhance: () => void): void {
         }
 
         let ranScrollInTransition = false;
-        finalizeTransition = await executeSwap(
+        swap = await executeSwap(
           destination.href,
           data.viewTransitions ?? previous.viewTransitions,
           async (usingViewTransition) => {
@@ -827,12 +1124,19 @@ export function startRouter(enhance: () => void): void {
             document.title = next.title;
             const description = next.head.querySelector('meta[name="description"]');
             setDocumentDescription(description?.getAttribute('content') ?? null);
-            enhance();
-            applyRevalidate(data, stateRequest);
             if (usingViewTransition) {
+              // Defer Lit hydration and revalidation until the GPU view transition finishes so
+              // main-thread hydration and DOM updates never stall the animation.
+              deferredHydrate = () => {
+                enhance();
+                applyRevalidate(data, stateRequest);
+              };
               if (pendingStyles.length) await Promise.all(pendingStyles);
               applyScroll(url.hash, false);
               ranScrollInTransition = true;
+            } else {
+              enhance();
+              applyRevalidate(data, stateRequest);
             }
           }
         );
@@ -848,8 +1152,44 @@ export function startRouter(enhance: () => void): void {
       document.dispatchEvent(
         new CustomEvent('lithono:navigation', { detail: { url: location.href } })
       );
-      finalizeTransition();
-      if (updates && streamId) {
+      swap.finalize();
+      if (deferredHydrate) {
+        document.documentElement.removeAttribute('data-lithono-navigating');
+        const activeStreamHref = committedHref;
+        const activeStreamId = streamId;
+        const activeUpdates = updates;
+        let transitionDone = false;
+        const bufferedFrames: Array<Parameters<typeof appendRegion>[1]> = [];
+        let streamDrain: Promise<void> | undefined;
+
+        if (activeUpdates && activeStreamId) {
+          streamingHref = activeStreamHref;
+          streamDrain = (async () => {
+            try {
+              for await (const frame of activeUpdates) {
+                if (!isStateRequestCurrent(stateRequest)) break;
+                if ('region' in frame) {
+                  if (transitionDone) appendRegion(activeStreamId, frame);
+                  else bufferedFrames.push(frame);
+                }
+              }
+            } finally {
+              if (streamingHref === activeStreamHref) streamingHref = null;
+            }
+          })();
+        }
+
+        await swap.settled;
+        transitionDone = true;
+        if (request === generation && isStateRequestCurrent(stateRequest)) {
+          deferredHydrate();
+          if (activeStreamId && bufferedFrames.length) {
+            for (const frame of bufferedFrames) appendRegion(activeStreamId, frame);
+            bufferedFrames.length = 0;
+          }
+        }
+        if (streamDrain) await streamDrain;
+      } else if (updates && streamId) {
         const activeStreamHref = committedHref;
         streamingHref = activeStreamHref;
         document.documentElement.removeAttribute('data-lithono-navigating');
@@ -890,7 +1230,79 @@ export function startRouter(enhance: () => void): void {
     }
   };
 
+  const cancelHoverPrefetch = () => {
+    if (hoverTimer !== undefined) {
+      clearTimeout(hoverTimer);
+      hoverTimer = undefined;
+    }
+    hoverLink = null;
+  };
+
+  const scheduleHoverPrefetch = (link: HTMLAnchorElement) => {
+    const url = isInternalNavigableLink(link);
+    if (!url) return;
+    const strategy = resolveLinkPrefetchStrategy(link, getLithonoData().prefetch);
+    if (strategy !== 'hover') return;
+    cancelHoverPrefetch();
+    hoverLink = link;
+    const delayMs = resolvePrefetchConfig(getLithonoData().prefetch).delayMs;
+    hoverTimer = setTimeout(() => {
+      hoverTimer = undefined;
+      hoverLink = null;
+      prefetch(url.href);
+    }, delayMs);
+  };
+
+  document.addEventListener(
+    'pointerenter',
+    (event) => {
+      if ((event as PointerEvent).pointerType === 'touch') return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const link = target.closest('a[href]');
+      if (link instanceof HTMLAnchorElement) scheduleHoverPrefetch(link);
+    },
+    true
+  );
+
+  document.addEventListener(
+    'pointerleave',
+    (event) => {
+      if (!hoverLink) return;
+      const target = event.target;
+      if (target instanceof Element && target === hoverLink) cancelHoverPrefetch();
+    },
+    true
+  );
+
+  document.addEventListener('focusin', (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const link = target.closest('a[href]');
+    if (link instanceof HTMLAnchorElement) scheduleHoverPrefetch(link);
+  });
+
+  document.addEventListener('focusout', (event) => {
+    if (hoverLink && event.target === hoverLink) cancelHoverPrefetch();
+  });
+
+  document.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return;
+    const link = event.composedPath().find((node) => node instanceof HTMLAnchorElement) as
+      | HTMLAnchorElement
+      | undefined;
+    if (!link) return;
+    const url = isInternalNavigableLink(link);
+    if (!url) return;
+    const strategy = resolveLinkPrefetchStrategy(link, getLithonoData().prefetch);
+    if (!strategy) return;
+    cancelHoverPrefetch();
+    prefetch(url.href);
+  });
+
   document.addEventListener('click', (event) => {
+    cancelHoverPrefetch();
     if (
       event.defaultPrevented ||
       event.button !== 0 ||
@@ -901,21 +1313,11 @@ export function startRouter(enhance: () => void): void {
     )
       return;
     const link = event.composedPath().find((node) => node instanceof HTMLAnchorElement) as
-      HTMLAnchorElement | undefined;
-    if (
-      !link ||
-      link.hasAttribute('download') ||
-      link.hasAttribute('data-lithono-native') ||
-      (link.target && link.target !== '_self')
-    )
-      return;
-    const url = new URL(link.href);
-    if (
-      url.origin !== location.origin ||
-      !/^https?:$/.test(url.protocol) ||
-      url.searchParams.has('_action')
-    )
-      return;
+      | HTMLAnchorElement
+      | undefined;
+    if (!link) return;
+    const url = isInternalNavigableLink(link);
+    if (!url) return;
     if (url.pathname === location.pathname && url.search === location.search && url.hash) return;
     event.preventDefault();
     const viewTransition = parseTransitionAttr(link);
